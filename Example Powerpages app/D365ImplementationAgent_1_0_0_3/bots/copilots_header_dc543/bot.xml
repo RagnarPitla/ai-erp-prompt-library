@@ -1,0 +1,41 @@
+<bot schemaname="copilots_header_dc543">
+  <authenticationconfiguration>{
+  "$kind": "BotAuthenticationConfiguration"
+}</authenticationconfiguration>
+  <authenticationmode>1</authenticationmode>
+  <authenticationtrigger>0</authenticationtrigger>
+  <iconbase64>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</iconbase64>
+  <iscustomizable>0</iscustomizable>
+  <language>1033</language>
+  <name>Implementation Agent - Executor</name>
+  <runtimeprovider>0</runtimeprovider>
+  <synchronizationstatus>{
+  "$kind": "BotSynchronizationDetails",
+  "contentVersion": 2,
+  "lastFinishedPublishOperation": {
+    "$kind": "PublishResultDetails",
+    "operationStart": "2026-01-29T11:26:42.3848557Z",
+    "operationEnd": "2026-01-29T11:26:48.4269092Z",
+    "status": "Succeeded"
+  },
+  "lastPublishedDetails": {
+    "$kind": "SuccessfulPublishResultDetails",
+    "authenticationMode": "None"
+  },
+  "lastPublishedOnUtc": "2026-01-29T11:26:44.4224604",
+  "currentSynchronizationState": {
+    "$kind": "SynchronizationState",
+    "botRegistration": {
+      "$kind": "BotRegistrationDetails",
+      "botRegistrationIdConsumptionTime": "2026-01-29T07:24:40Z",
+      "applicationId": "5554580e-f109-43bc-be84-87f07c898f87",
+      "isAppAvailableInTenant": true
+    },
+    "provisioningStatus": "Provisioned",
+    "state": "Synchronized"
+  },
+  "lastSynchronizedOnUtc": "2026-01-29T11:26:58.7860211Z"
+}</synchronizationstatus>
+  <template>default-2.1.0</template>
+  <timezoneruleversionnumber>4</timezoneruleversionnumber>
+</bot>

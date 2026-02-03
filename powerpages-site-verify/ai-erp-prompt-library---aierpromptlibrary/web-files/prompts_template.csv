@@ -1,0 +1,6 @@
+Role ID	Role Name	Prompt ID	Title	Text	Category	Role
+accounts-payable-clerk	Accounts Payable Clerk	fin-101	Purchase Order Trend	What are the open purchase orders in company USMF? Please highlight the trend and vendors of interest.	Accounts Payable	Accounts Payable Clerk / Finance
+accounts-receivable-analyst	Accounts Receivable Analyst	fin-201	Customer Balance Inquiry	Show balance for customer account 1001 in company USMF.	Accounts Receivable	Accounts Receivable Analyst
+billing-invoicing-analyst	Billing & Invoicing Analyst	fin-301	Reconcile Invoices	Reconcile invoices with sales orders for company USMF.	Billing / Sales Orders	Billing & Invoicing Analyst
+finance-analyst-fpna	Finance Analyst / FP&A	fin-401	Monthly P&L Report	Generate profit and loss report for company USMF for October 2025.	Profit & Loss	Finance Analyst / FP&A
+general-ledger-accountant	General Ledger Accountant	fin-501	Post General Journal	Create and post a general journal for company USMF with debit 500 USD to account 110110 and credit 500 USD to account 606300.	General Ledger	General Ledger Accountant

@@ -1,0 +1,115 @@
+{
+  "$schema": "1.0",
+  "description": "Power Platform Skills Registry",
+  "skills": [
+    {
+      "name": "pp-agent-convert",
+      "displayName": "Power Pages Agent Conversion",
+      "description": "Converts any web application to a Power Pages app with Copilot Studio agent integration",
+      "triggers": [
+        "pp-agent-convert",
+        "/pp-agent-convert",
+        "convert to power pages",
+        "add agent to app",
+        "power pages agent",
+        "convert webapp to power pages"
+      ],
+      "files": {
+        "documentation": "pp-agent-convert.md",
+        "handler": "pp-agent-convert-handler.md"
+      },
+      "category": "power-pages",
+      "generates": [
+        "src/services/agentOrchestration.ts",
+        "src/services/dataverseApi.ts",
+        "src/hooks/useAgent.ts",
+        "src/components/AgentChat.tsx",
+        "power.config.json",
+        "dataverse/tables.json"
+      ]
+    },
+    {
+      "name": "pp-scaffold",
+      "displayName": "Power Pages React Scaffold",
+      "description": "Creates a new React application for Power Pages deployment",
+      "triggers": [
+        "pp-scaffold",
+        "/pp-scaffold",
+        "create power pages app",
+        "scaffold power pages"
+      ],
+      "category": "power-pages"
+    },
+    {
+      "name": "pp-connect",
+      "displayName": "Dataverse Table Connector",
+      "description": "Generates API integration code for Dataverse tables",
+      "triggers": [
+        "pp-connect",
+        "/pp-connect",
+        "connect dataverse",
+        "add table"
+      ],
+      "category": "power-pages"
+    },
+    {
+      "name": "pp-deploy",
+      "displayName": "Power Pages Deployment",
+      "description": "Builds and deploys React app to Power Pages",
+      "triggers": [
+        "pp-deploy",
+        "/pp-deploy",
+        "deploy to power pages"
+      ],
+      "category": "power-pages"
+    },
+    {
+      "name": "pp-validate",
+      "displayName": "Power Pages Validator",
+      "description": "Validates app is ready for Power Pages deployment",
+      "triggers": [
+        "pp-validate",
+        "/pp-validate",
+        "validate power pages"
+      ],
+      "category": "power-pages"
+    },
+    {
+      "name": "pawc-scaffold",
+      "displayName": "Power Apps Code App Scaffold",
+      "description": "Creates React/web application for Power Apps deployment",
+      "triggers": [
+        "pawc-scaffold",
+        "/pawc-scaffold",
+        "create power app",
+        "scaffold code app"
+      ],
+      "category": "power-apps"
+    },
+    {
+      "name": "pawc-connect",
+      "displayName": "Power Apps Connector",
+      "description": "Integrates Power Platform connectors into code apps",
+      "triggers": [
+        "pawc-connect",
+        "/pawc-connect",
+        "add connector"
+      ],
+      "category": "power-apps"
+    }
+  ],
+  "categories": {
+    "power-pages": {
+      "name": "Power Pages",
+      "description": "Skills for Power Pages development and deployment"
+    },
+    "power-apps": {
+      "name": "Power Apps",
+      "description": "Skills for Power Apps Code Component development"
+    },
+    "d365": {
+      "name": "Dynamics 365",
+      "description": "Skills for D365 implementation and configuration"
+    }
+  }
+}

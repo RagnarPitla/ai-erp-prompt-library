@@ -1,0 +1,4340 @@
+// Implementation Agent Dashboard
+// Dynamics 365 Customer Engagement Web Resource
+
+(function() {
+    'use strict';
+
+    // Entity logical names
+    const ENTITIES = {
+        PROJECT: 'ft_project',
+        MILESTONE: 'ft_milestone',
+        DELIVERABLE: 'ft_deliverable',
+        TASK: 'ft_task',
+        VALIDATION_TASK: 'ft_validationtask',
+        ARTIFACT: 'ft_artifact',
+        AGENT_CONVERSATION: 'ft_agentconversation',
+        BUSINESS_PROCESS: 'ft_businessprocess',
+        PROCESS: 'ft_process',
+        SCENARIO: 'ft_scenario',
+        CONFIGURATION: 'ft_configuration'
+    };
+
+    // Configuration names
+    const CONFIG_NAMES = {
+        DIRECT_LINE_ENDPOINT: 'Implementation Agent - Orchestrator Direct Line'
+    };
+
+    // Target Agent values (from TableMetadata.md)
+    const TARGET_AGENT = {
+        100000100: 'Orchestrator',
+        100000200: 'Configuration',
+        100000300: 'Planning'
+    };
+
+    // Task Status values from TableMetadata.md
+    const TASK_STATUS = {
+        NEW: 100000100,
+        SUBMITTED: 100000200,
+        SCHEDULED: 100000300,
+        IN_PROGRESS: 100000400,
+        WAIT_FOR_REVIEW: 100000500,
+        PENDING: 100000600,
+        COMPLETED: 100000700,
+        COMPLETED_WARNING: 100000800,
+        FAILED: 100000900
+    };
+
+    // Conversation Status values from TableMetadata.md
+    const CONVERSATION_STATUS = {
+        NEW: 100000100,
+        IN_PROGRESS: 100000200,
+        WAIT_FOR_REVIEW: 100000300,
+        HAND_OVER: 100000400,
+        PENDING: 100000500,
+        CLOSED: 100000600
+    };
+
+    // Milestone Initial Phase values
+    const PROJECT_PHASE = {
+        DISCOVERY: 100000100,
+        INITIATE: 100000200,
+        IMPLEMENT: 100000300,
+        PREPARE: 100000400,
+        OPERATE: 100000500
+    };
+
+    // State
+    let state = {
+        projects: [],
+        selectedProjectId: null,
+        milestones: [],
+        deliverables: [],
+        tasks: [],
+        validationTasks: [],
+        currentPage: 1,
+        pageSize: 5,
+        filteredDeliverableId: null,
+        validationTaskCounts: {},  // taskId -> count of validation tasks
+        artifactCounts: {}         // taskId -> count of artifacts
+    };
+
+    // Deliverable processing state - tracks which deliverables are being processed
+    // Key: deliverableId, Value: { status: 'processing'|'completed'|'error', conversationId: string, pollInterval: number }
+    let deliverableProcessingState = {};
+
+    // Import state
+    let importState = {
+        businessProcesses: [],
+        processes: [],
+        scenarios: [],
+        selectedBPs: new Set(),
+        selectedProcesses: new Set(),
+        selectedScenarios: new Set(),
+        // Feature state
+        featureHierarchy: null,
+        products: [],
+        parentFeatures: [],
+        features: [],
+        selectedProducts: new Set(),
+        selectedParentFeatures: new Set(),
+        selectedFeatures: new Set(),
+        // Modal context
+        isNewProject: false
+    };
+
+    // Direct Line state
+    let directLineState = {
+        endpoint: null,
+        conversationId: null,
+        token: null,
+        watermark: null,
+        isConnected: false,
+        isConnecting: false,
+        pollInterval: null,
+        isFirstMessage: true  // Track if first message in conversation
+    };
+
+    // Initialize
+    document.addEventListener('DOMContentLoaded', function() {
+        init();
+        initTooltips();
+    });
+
+    // Custom tooltip handler - uses fixed positioning to avoid overflow clipping
+    function initTooltips() {
+        let tooltipEl = null;
+
+        function showTooltip(target) {
+            const text = target.getAttribute('data-tooltip');
+            if (!text) return;
+
+            // Create tooltip element if it doesn't exist
+            if (!tooltipEl) {
+                tooltipEl = document.createElement('div');
+                tooltipEl.className = 'custom-tooltip';
+                document.body.appendChild(tooltipEl);
+            }
+
+            tooltipEl.textContent = text;
+            tooltipEl.classList.remove('visible', 'tooltip-above', 'tooltip-below', 'tooltip-left', 'tooltip-right');
+            tooltipEl.style.removeProperty('--arrow-offset');
+
+            // Get target position
+            const rect = target.getBoundingClientRect();
+            const tooltipHeight = 40; // Approximate height
+            const spacing = 8;
+            const edgePadding = 12; // Minimum distance from viewport edge
+
+            // Determine if tooltip should go above or below
+            const spaceBelow = window.innerHeight - rect.bottom;
+            const spaceAbove = rect.top;
+            const showBelow = spaceBelow > tooltipHeight + spacing || spaceBelow > spaceAbove;
+
+            // Calculate horizontal position - center on target
+            const targetCenterX = rect.left + rect.width / 2;
+
+            // Temporarily show tooltip off-screen to measure its width
+            tooltipEl.style.visibility = 'hidden';
+            tooltipEl.style.left = '0';
+            tooltipEl.style.transform = 'none';
+            tooltipEl.classList.add('visible');
+            const tooltipWidth = tooltipEl.offsetWidth;
+            tooltipEl.classList.remove('visible');
+            tooltipEl.style.visibility = '';
+
+            // Calculate ideal left position (centered)
+            let leftPos = targetCenterX - tooltipWidth / 2;
+            let arrowOffset = 50; // Default center (percentage)
+
+            // Check left edge overflow
+            if (leftPos < edgePadding) {
+                const shift = edgePadding - leftPos;
+                leftPos = edgePadding;
+                // Calculate arrow offset to point at target center
+                arrowOffset = ((targetCenterX - leftPos) / tooltipWidth) * 100;
+                arrowOffset = Math.max(10, Math.min(90, arrowOffset)); // Clamp between 10-90%
+                tooltipEl.classList.add('tooltip-left');
+            }
+            // Check right edge overflow
+            else if (leftPos + tooltipWidth > window.innerWidth - edgePadding) {
+                leftPos = window.innerWidth - tooltipWidth - edgePadding;
+                // Calculate arrow offset to point at target center
+                arrowOffset = ((targetCenterX - leftPos) / tooltipWidth) * 100;
+                arrowOffset = Math.max(10, Math.min(90, arrowOffset)); // Clamp between 10-90%
+                tooltipEl.classList.add('tooltip-right');
+            }
+
+            // Set arrow offset via CSS variable
+            tooltipEl.style.setProperty('--arrow-offset', `${arrowOffset}%`);
+
+            // Position tooltip
+            tooltipEl.style.left = `${leftPos}px`;
+            tooltipEl.style.transform = 'none';
+
+            if (showBelow) {
+                tooltipEl.style.top = `${rect.bottom + spacing}px`;
+                tooltipEl.classList.add('tooltip-below');
+            } else {
+                tooltipEl.style.top = `${rect.top - tooltipHeight - spacing}px`;
+                tooltipEl.classList.add('tooltip-above');
+            }
+
+            // Show with slight delay for smooth appearance
+            requestAnimationFrame(() => {
+                tooltipEl.classList.add('visible');
+            });
+        }
+
+        function hideTooltip() {
+            if (tooltipEl) {
+                tooltipEl.classList.remove('visible');
+            }
+        }
+
+        // Event delegation for hover
+        document.body.addEventListener('mouseenter', function(e) {
+            const target = e.target.closest('.has-tooltip');
+            if (target && target.getAttribute('data-tooltip')) {
+                showTooltip(target);
+            }
+        }, true);
+
+        document.body.addEventListener('mouseleave', function(e) {
+            const target = e.target.closest('.has-tooltip');
+            if (target) {
+                hideTooltip();
+            }
+        }, true);
+    }
+
+    async function init() {
+        try {
+            // Initialize dark mode from saved preference
+            initDarkMode();
+
+            // Verify Xrm is available
+            if (typeof Xrm === 'undefined') {
+                throw new Error('Xrm object not available. This page must run within Dynamics 365.');
+            }
+
+            console.log('Initializing Implementation Agent Dashboard...');
+            await loadProjects();
+            setupEventListeners();
+        } catch (error) {
+            console.error('Initialization error:', error);
+            showError('Failed to initialize dashboard: ' + error.message);
+        }
+    }
+
+    function showError(message) {
+        const app = document.getElementById('app');
+        if (app) {
+            app.innerHTML = `
+                <div style="padding: 40px; text-align: center; color: #d13438;">
+                    <h2>Error</h2>
+                    <p>${message}</p>
+                    <p style="font-size: 12px; color: #605e5c;">Check browser console for details</p>
+                </div>
+            `;
+        }
+    }
+
+    // Toast notification function
+    // type: 'success', 'error', 'warning', 'info'
+    function showToast(title, message, type = 'info', duration = 5000) {
+        const container = document.getElementById('toast-container');
+        if (!container) return;
+
+        const toast = document.createElement('div');
+        toast.className = `toast toast-${type}`;
+
+        const iconMap = {
+            success: 'CheckMark',
+            error: 'ErrorBadge',
+            warning: 'Warning',
+            info: 'Info'
+        };
+
+        toast.innerHTML = `
+            <div class="toast-icon">
+                <i class="ms-Icon ms-Icon--${iconMap[type] || 'Info'}"></i>
+            </div>
+            <div class="toast-content">
+                <div class="toast-title">${escapeHtml(title)}</div>
+                <div class="toast-message">${escapeHtml(message)}</div>
+            </div>
+            <button class="toast-close" onclick="this.parentElement.remove()">
+                <i class="ms-Icon ms-Icon--Cancel"></i>
+            </button>
+        `;
+
+        container.appendChild(toast);
+
+        // Auto-remove after duration
+        if (duration > 0) {
+            setTimeout(() => {
+                if (toast.parentElement) {
+                    toast.classList.add('toast-hiding');
+                    setTimeout(() => toast.remove(), 300);
+                }
+            }, duration);
+        }
+
+        return toast;
+    }
+
+    // Update Import button icon based on project selection
+    // Show Edit icon if project selected, hide button if not
+    function updateImportButtonIcon() {
+        const icon = document.getElementById('import-btn-icon');
+        const btn = document.getElementById('import-btn');
+        if (!icon || !btn) return;
+
+        if (state.selectedProjectId) {
+            // Project is selected - show Edit icon
+            btn.style.display = '';
+            icon.src = '/WebResources/ft_/icons/edit.svg';
+            icon.alt = 'Edit';
+            btn.title = 'Edit Business Process Catalog Import';
+        } else {
+            // No project selected - hide the button
+            btn.style.display = 'none';
+        }
+    }
+
+    function setupEventListeners() {
+        const dropdown = document.getElementById('projectDropdown');
+        dropdown.addEventListener('change', function() {
+            // Check if "Create New Project" was selected
+            if (this.value === '__new__') {
+                // Reset dropdown to previous selection
+                this.value = state.selectedProjectId || '';
+                // Open import modal for new project
+                showImportModal(true);
+                return;
+            }
+
+            state.selectedProjectId = this.value;
+            state.currentPage = 1;
+            updateImportButtonIcon();
+            loadProjectData();
+
+            // Reconnect Direct Line with new project context
+            if (directLineState.isConnected || directLineState.isConnecting) {
+                reconnectDirectLine();
+            }
+        });
+
+        // Keyboard shortcut: Ctrl+B to toggle chat window
+        document.addEventListener('keydown', function(event) {
+            if (event.ctrlKey && event.key === 'b') {
+                event.preventDefault();
+                toggleChat();
+                const chatPanel = document.getElementById('chat-panel');
+                if (chatPanel.classList.contains('open')) {
+                    document.getElementById('chat-input').focus();
+                }
+            }
+        });
+    }
+
+    // Xrm.WebApi wrapper for retrieveMultipleRecords with error handling
+    async function retrieveMultiple(entityName, options) {
+        try {
+            console.log(`Fetching ${entityName}:`, options);
+            const result = await Xrm.WebApi.retrieveMultipleRecords(entityName, options);
+            console.log(`Retrieved ${result.entities.length} ${entityName} records`);
+            return result.entities;
+        } catch (error) {
+            console.error(`Error retrieving ${entityName}:`, error);
+            throw error;
+        }
+    }
+
+    // Open record in side panel using Xrm.Navigation
+    function openRecordInSidePanel(entityName, recordId, recordName) {
+        if (!recordId) return;
+
+        Xrm.Navigation.navigateTo(
+            {
+                pageType: "entityrecord",
+                entityName: entityName,
+                entityId: recordId
+            },
+            {
+                target: 2, // Open in a dialog/panel
+                position: 2, // Side panel
+                width: { value: 40, unit: "%" },
+                title: recordName || "Record Details"
+            }
+        ).then(
+            function() {
+                // Form closed - refresh the relevant data
+                console.log(`Closed ${entityName} record: ${recordId}, refreshing data...`);
+                refreshEntityData(entityName);
+            },
+            function(error) {
+                console.error("Error opening record:", error);
+            }
+        );
+    }
+
+    // Refresh data for a specific entity after record is closed
+    async function refreshEntityData(entityName) {
+        try {
+            switch (entityName) {
+                case ENTITIES.PROJECT:
+                    await loadProjects();
+                    if (state.selectedProjectId) {
+                        await loadProjectData();
+                    }
+                    break;
+                case ENTITIES.MILESTONE:
+                    await loadMilestones();
+                    break;
+                case ENTITIES.DELIVERABLE:
+                    await loadDeliverables();
+                    break;
+                case ENTITIES.TASK:
+                case ENTITIES.VALIDATION_TASK:
+                    await loadTasks();
+                    await loadValidationTasks();
+                    await loadRecentTasks();
+                    break;
+                case ENTITIES.AGENT_CONVERSATION:
+                    // Refresh conversations list in chat panel
+                    await loadRecentConversations();
+                    break;
+                default:
+                    console.log(`No refresh handler for entity: ${entityName}`);
+            }
+        } catch (error) {
+            console.error(`Error refreshing ${entityName} data:`, error);
+        }
+    }
+
+    // Load Projects
+    async function loadProjects() {
+        const dropdown = document.getElementById('projectDropdown');
+        dropdown.innerHTML = '<option value="">Loading...</option>';
+
+        try {
+            // Schema: ft_name, ft_description, ft_start, ft_end, ft_projectphase, ft_businessprocesscatalog
+            state.projects = await retrieveMultiple(
+                ENTITIES.PROJECT,
+                "?$select=ft_projectid,ft_name,ft_description,ft_start,ft_end,ft_projectphase,ft_businessprocesscatalog&$orderby=ft_name"
+            );
+
+            dropdown.innerHTML = '<option value="">-- Select a Project --</option>';
+            // Add "Create New Project" option
+            const newProjectOption = document.createElement('option');
+            newProjectOption.value = '__new__';
+            newProjectOption.textContent = '+ Create New Project';
+            newProjectOption.style.fontWeight = '600';
+            newProjectOption.style.color = '#0078d4';
+            dropdown.appendChild(newProjectOption);
+            // Add separator
+            const separator = document.createElement('option');
+            separator.disabled = true;
+            separator.textContent = '────────────────';
+            dropdown.appendChild(separator);
+            // Add existing projects
+            state.projects.forEach(project => {
+                const option = document.createElement('option');
+                option.value = project.ft_projectid;
+                option.textContent = project.ft_name;
+                dropdown.appendChild(option);
+            });
+
+            // Auto-select first project if available
+            if (state.projects.length > 0) {
+                dropdown.value = state.projects[0].ft_projectid;
+                state.selectedProjectId = state.projects[0].ft_projectid;
+                updateImportButtonIcon();
+                loadProjectData();
+            } else {
+                // No projects available - update icon to show Add
+                updateImportButtonIcon();
+            }
+        } catch (error) {
+            console.error('Error loading projects:', error);
+            dropdown.innerHTML = '<option value="">Error loading projects</option>';
+            updateImportButtonIcon();
+        }
+    }
+
+    // Load Project Data
+    async function loadProjectData() {
+        if (!state.selectedProjectId) return;
+
+        // Clear existing deliverable processing state
+        clearDeliverableProcessingState();
+
+        // Load milestones and deliverables in parallel (both depend only on project)
+        await Promise.all([
+            loadMilestones(),
+            loadDeliverables()
+        ]);
+
+        // Load tasks and validation tasks after deliverables (they depend on deliverables)
+        await Promise.all([
+            loadTasks(),
+            loadValidationTasks()
+        ]);
+
+        // Load existing agent conversations to update deliverable icons
+        await loadExistingDeliverableConversations();
+    }
+
+    // Clear all deliverable processing state and stop polling
+    function clearDeliverableProcessingState() {
+        for (const deliverableId in deliverableProcessingState) {
+            if (deliverableProcessingState[deliverableId]?.pollInterval) {
+                clearInterval(deliverableProcessingState[deliverableId].pollInterval);
+            }
+        }
+        deliverableProcessingState = {};
+    }
+
+    // Load existing agent conversations for deliverables and update icons
+    async function loadExistingDeliverableConversations() {
+        if (!state.selectedProjectId) return;
+
+        try {
+            // Query agent conversations for this project that are not closed
+            // Conversation Status: Closed = 100000600
+            const conversations = await retrieveMultiple(
+                ENTITIES.AGENT_CONVERSATION,
+                `?$filter=_ft_project_value eq ${state.selectedProjectId} and ft_conversationstatus ne ${CONVERSATION_STATUS.CLOSED}&$select=ft_agentconversationid,ft_name,ft_context,ft_conversationstatus`
+            );
+
+            console.log(`Found ${conversations.length} active agent conversations for deliverables`);
+
+            // Process each conversation
+            for (const conv of conversations) {
+                try {
+                    // Parse context to find deliverable info
+                    if (!conv.ft_context) continue;
+
+                    const context = JSON.parse(conv.ft_context);
+
+                    // Check if this is a Deliverable context
+                    if (context.type !== 'Deliverable' || !context.id) continue;
+
+                    const deliverableId = context.id;
+
+                    // Check if deliverable exists in current list
+                    const deliverable = state.deliverables.find(d => d.ft_deliverableid === deliverableId);
+                    if (!deliverable) continue;
+
+                    // Update processing state
+                    deliverableProcessingState[deliverableId] = {
+                        status: 'processing',
+                        conversationId: conv.ft_agentconversationid,
+                        conversationStatus: conv.ft_conversationstatus,
+                        pollInterval: null
+                    };
+
+                    // Update the button UI
+                    updateDeliverableProcessButton(deliverableId);
+
+                    // Start polling for this conversation
+                    startConversationPolling(deliverableId, conv.ft_agentconversationid);
+
+                } catch (parseError) {
+                    console.warn('Error parsing conversation context:', parseError);
+                }
+            }
+
+            // Re-render deliverables table to show updated icons
+            renderDeliverablesTable();
+
+        } catch (error) {
+            console.error('Error loading existing deliverable conversations:', error);
+        }
+    }
+
+    // Load Milestones
+    async function loadMilestones() {
+        const container = document.getElementById('milestones-gantt');
+        container.innerHTML = '<div class="loading">Loading milestones...</div>';
+
+        try {
+            // Schema: ft_name, ft_description, ft_start, ft_end, ft_initialphase, _ft_project_value
+            state.milestones = await retrieveMultiple(
+                ENTITIES.MILESTONE,
+                `?$filter=_ft_project_value eq ${state.selectedProjectId}&$select=ft_milestoneid,ft_name,ft_description,ft_start,ft_end,ft_initialphase&$orderby=ft_start`
+            );
+
+            document.getElementById('milestones-count').textContent = state.milestones.length;
+            renderMilestonesGantt();
+        } catch (error) {
+            console.error('Error loading milestones:', error);
+            container.innerHTML = '<div class="empty-state">Error loading milestones</div>';
+        }
+    }
+
+    // Load Deliverables (linked directly to project, not milestone)
+    async function loadDeliverables() {
+        const tbody = document.getElementById('deliverables-body');
+        tbody.innerHTML = '<tr><td colspan="3" class="loading">Loading deliverables...</td></tr>';
+
+        try {
+            // Schema: ft_name, ft_description, ft_businessprocesscatalog, _ft_project_value
+            // Note: _ownerid_value is a polymorphic lookup, use OData annotation for owner name
+            state.deliverables = await retrieveMultiple(
+                ENTITIES.DELIVERABLE,
+                `?$filter=_ft_project_value eq ${state.selectedProjectId}&$select=ft_deliverableid,ft_name,ft_description,ft_businessprocesscatalog,createdon,modifiedon,_ownerid_value&$orderby=ft_name`
+            );
+
+            document.getElementById('deliverables-count').textContent = state.deliverables.length;
+            renderDeliverablesTable();
+        } catch (error) {
+            console.error('Error loading deliverables:', error);
+            tbody.innerHTML = '<tr><td colspan="3" class="empty-state">Error loading deliverables</td></tr>';
+        }
+    }
+
+    // Load Tasks (linked to deliverables)
+    async function loadTasks() {
+        const container = document.getElementById('tasks-gantt');
+        container.innerHTML = '<div class="loading">Loading tasks...</div>';
+
+        try {
+            // Schema: ft_name, ft_description, ft_taskstatus, ft_start, ft_end, ft_sequence, _ft_deliverable_value
+            const deliverableIds = state.deliverables.map(d => d.ft_deliverableid);
+
+            if (deliverableIds.length === 0) {
+                state.tasks = [];
+            } else {
+                // Build filter - wrap in parentheses for multiple OR conditions
+                const filter = '(' + deliverableIds.map(id => `_ft_deliverable_value eq ${id}`).join(' or ') + ')';
+                state.tasks = await retrieveMultiple(
+                    ENTITIES.TASK,
+                    `?$filter=${filter}&$select=ft_taskid,ft_name,ft_description,ft_taskstatus,ft_start,ft_end,ft_sequence,ft_artifacttype,_ft_deliverable_value&$orderby=ft_start`
+                );
+            }
+
+            updateTasksCount();
+            renderTasksGantt();
+
+            // Load counts of validation tasks and artifacts for each task (async, will re-render when done)
+            loadTaskRelatedCounts();
+        } catch (error) {
+            console.error('Error loading tasks:', error);
+            container.innerHTML = '<div class="empty-state">Error loading tasks</div>';
+        }
+    }
+
+    // Load Validation Tasks
+    async function loadValidationTasks() {
+        try {
+            // Schema: ft_name, ft_description, ft_taskstatus, ft_start, ft_end, ft_sequence, _ft_deliverable_value
+            const deliverableIds = state.deliverables.map(d => d.ft_deliverableid);
+
+            if (deliverableIds.length === 0) {
+                state.validationTasks = [];
+            } else {
+                // Build filter - wrap in parentheses for multiple OR conditions
+                const filter = '(' + deliverableIds.map(id => `_ft_deliverable_value eq ${id}`).join(' or ') + ')';
+                state.validationTasks = await retrieveMultiple(
+                    ENTITIES.VALIDATION_TASK,
+                    `?$filter=${filter}&$select=ft_validationtaskid,ft_name,ft_description,ft_taskstatus,ft_start,ft_end,ft_sequence,ft_evidencetype,_ft_deliverable_value&$orderby=ft_start`
+                );
+            }
+
+            updateTasksCount();
+        } catch (error) {
+            console.error('Error loading validation tasks:', error);
+            state.validationTasks = [];
+        }
+    }
+
+    function updateTasksCount() {
+        document.getElementById('tasks-count').textContent = state.tasks.length + state.validationTasks.length;
+    }
+
+    // Load counts of validation tasks and artifacts for each task
+    async function loadTaskRelatedCounts() {
+        if (state.tasks.length === 0) {
+            state.validationTaskCounts = {};
+            state.artifactCounts = {};
+            return;
+        }
+
+        const taskIds = state.tasks.map(t => t.ft_taskid);
+
+        try {
+            // Load validation tasks linked to tasks (they have _ft_task_value)
+            const vtFilter = '(' + taskIds.map(id => `_ft_task_value eq ${id}`).join(' or ') + ')';
+            const validationTasksForTasks = await retrieveMultiple(
+                ENTITIES.VALIDATION_TASK,
+                `?$filter=${vtFilter}&$select=ft_validationtaskid,_ft_task_value`
+            );
+
+            // Count validation tasks per task
+            state.validationTaskCounts = {};
+            validationTasksForTasks.forEach(vt => {
+                const taskId = vt._ft_task_value;
+                if (taskId) {
+                    state.validationTaskCounts[taskId] = (state.validationTaskCounts[taskId] || 0) + 1;
+                }
+            });
+        } catch (error) {
+            console.error('Error loading validation task counts:', error);
+            state.validationTaskCounts = {};
+        }
+
+        try {
+            // Load artifacts linked to tasks
+            const artFilter = '(' + taskIds.map(id => `_ft_task_value eq ${id}`).join(' or ') + ')';
+            const artifactsForTasks = await retrieveMultiple(
+                ENTITIES.ARTIFACT,
+                `?$filter=${artFilter}&$select=ft_artifactid,_ft_task_value`
+            );
+
+            // Count artifacts per task
+            state.artifactCounts = {};
+            artifactsForTasks.forEach(art => {
+                const taskId = art._ft_task_value;
+                if (taskId) {
+                    state.artifactCounts[taskId] = (state.artifactCounts[taskId] || 0) + 1;
+                }
+            });
+        } catch (error) {
+            console.error('Error loading artifact counts:', error);
+            state.artifactCounts = {};
+        }
+
+        // Re-render to show counts
+        renderTasksGantt();
+    }
+
+    // Render Milestones Gantt
+    function renderMilestonesGantt() {
+        const container = document.getElementById('milestones-gantt');
+
+        if (state.milestones.length === 0) {
+            container.innerHTML = '<div class="empty-state"><i class="ms-Icon ms-Icon--Calendar"></i><p>No milestones found</p></div>';
+            return;
+        }
+
+        const { minDate, maxDate } = getDateRange(state.milestones, 'ft_start', 'ft_end');
+        const totalDays = Math.max(1, (maxDate - minDate) / (1000 * 60 * 60 * 24));
+
+        // Generate timeline header with weeks
+        const timelineHeader = generateTimelineHeader(minDate, maxDate, totalDays);
+
+        let rowsHtml = '';
+        state.milestones.forEach(milestone => {
+            const phase = getPhaseClass(milestone.ft_initialphase);
+            const startDate = new Date(milestone.ft_start || minDate);
+            const endDate = new Date(milestone.ft_end || maxDate);
+
+            const startOffset = Math.max(0, (startDate - minDate) / (1000 * 60 * 60 * 24));
+            const duration = Math.max(1, (endDate - startDate) / (1000 * 60 * 60 * 24));
+
+            const leftPercent = (startOffset / totalDays) * 100;
+            const widthPercent = (duration / totalDays) * 100;
+
+            const tooltipText = milestone.ft_description
+                ? `${milestone.ft_name}\n\n${milestone.ft_description}`
+                : milestone.ft_name;
+
+            rowsHtml += `
+                <div class="gantt-row">
+                    <div class="gantt-label">
+                        <button class="open-record-btn has-tooltip" onclick="openRecord('${ENTITIES.MILESTONE}', '${milestone.ft_milestoneid}', '${escapeHtml(milestone.ft_name)}')" data-tooltip="Open record">
+                            <img src="/WebResources/ft_/icons/openinnewwindow.svg" alt="Open" class="btn-icon">
+                        </button>
+                        <span class="gantt-label-text${tooltipText ? ' has-tooltip' : ''}" data-tooltip="${escapeAttr(tooltipText)}">${escapeHtml(milestone.ft_name)}</span>
+                    </div>
+                    <div class="gantt-date-col">${formatDate(startDate)}</div>
+                    <div class="gantt-date-col">${formatDate(endDate)}</div>
+                    <div class="gantt-timeline">
+                        <div class="gantt-bar ${phase}" style="left: ${leftPercent}%; width: ${widthPercent}%;"></div>
+                    </div>
+                </div>
+            `;
+        });
+
+        container.innerHTML = `
+            <div class="gantt-chart">
+                <div class="gantt-legend">
+                    <span class="legend-title">Phase:</span>
+                    <span class="legend-item"><span class="legend-color phase-discovery"></span>Discovery</span>
+                    <span class="legend-item"><span class="legend-color phase-initiate"></span>Initiate</span>
+                    <span class="legend-item"><span class="legend-color phase-implement"></span>Implement</span>
+                    <span class="legend-item"><span class="legend-color phase-prepare"></span>Prepare</span>
+                    <span class="legend-item"><span class="legend-color phase-operate"></span>Operate</span>
+                </div>
+                <div class="gantt-header-row">
+                    <div class="gantt-label-header">Milestone</div>
+                    <div class="gantt-date-header">Start</div>
+                    <div class="gantt-date-header">End</div>
+                    <div class="gantt-timeline-header">${timelineHeader}</div>
+                </div>
+                <div class="gantt-body">
+                    ${rowsHtml}
+                </div>
+            </div>
+        `;
+    }
+
+    // Generate timeline header with Year, Month, Weeks
+    function generateTimelineHeader(minDate, maxDate, totalDays) {
+        const weeks = [];
+        const currentDate = new Date(minDate);
+
+        // Align to start of week (Sunday)
+        currentDate.setDate(currentDate.getDate() - currentDate.getDay());
+
+        while (currentDate <= maxDate) {
+            const weekStart = new Date(currentDate);
+            const month = weekStart.toLocaleDateString('en-US', { month: 'short' });
+            const year = weekStart.getFullYear();
+
+            // Calculate week of month (1-5)
+            const firstDayOfMonth = new Date(weekStart.getFullYear(), weekStart.getMonth(), 1);
+            const weekOfMonth = Math.ceil((weekStart.getDate() + firstDayOfMonth.getDay()) / 7);
+
+            const daysSinceStart = Math.max(0, (weekStart - minDate) / (1000 * 60 * 60 * 24));
+            const leftPercent = (daysSinceStart / totalDays) * 100;
+            const widthPercent = Math.min((7 / totalDays) * 100, 100 - leftPercent);
+
+            weeks.push({
+                year,
+                month,
+                week: `W${weekOfMonth}`,
+                leftPercent,
+                widthPercent,
+                isFirstOfMonth: weekStart.getDate() <= 7
+            });
+
+            currentDate.setDate(currentDate.getDate() + 7);
+        }
+
+        // Group by year and month
+        let html = '<div class="timeline-years">';
+        let currentYear = null;
+        let currentMonth = null;
+        let yearStartPercent = 0;
+        let monthStartPercent = 0;
+
+        weeks.forEach((week, index) => {
+            if (week.year !== currentYear) {
+                if (currentYear !== null) {
+                    html += `</div>`; // close year
+                }
+                currentYear = week.year;
+                yearStartPercent = week.leftPercent;
+                html += `<div class="timeline-year" style="left: ${week.leftPercent}%"><span>${week.year}</span>`;
+            }
+        });
+        html += '</div></div>';
+
+        // Months row
+        html += '<div class="timeline-months">';
+        currentMonth = null;
+        weeks.forEach((week, index) => {
+            const monthKey = `${week.year}-${week.month}`;
+            if (monthKey !== currentMonth) {
+                currentMonth = monthKey;
+                html += `<div class="timeline-month" style="left: ${week.leftPercent}%"><span>${week.month}</span></div>`;
+            }
+        });
+        html += '</div>';
+
+        // Weeks row
+        html += '<div class="timeline-weeks">';
+        weeks.forEach(week => {
+            html += `<div class="timeline-week" style="left: ${week.leftPercent}%; width: ${week.widthPercent}%"><span>${week.week}</span></div>`;
+        });
+        html += '</div>';
+
+        return html;
+    }
+
+    // Render Deliverables Table
+    function renderDeliverablesTable() {
+        const tbody = document.getElementById('deliverables-body');
+        const pagination = document.getElementById('deliverables-pagination');
+
+        if (state.deliverables.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="3" class="empty-state">No deliverables found</td></tr>';
+            pagination.innerHTML = '';
+            return;
+        }
+
+        // Pagination
+        const totalPages = Math.ceil(state.deliverables.length / state.pageSize);
+        const startIndex = (state.currentPage - 1) * state.pageSize;
+        const endIndex = Math.min(startIndex + state.pageSize, state.deliverables.length);
+        const pageDeliverables = state.deliverables.slice(startIndex, endIndex);
+
+        let html = '';
+        pageDeliverables.forEach(deliverable => {
+            const description = deliverable.ft_description || '-';
+            const bpcContent = deliverable.ft_businessprocesscatalog || '-';
+
+            // Count tasks for this deliverable
+            const taskCount = state.tasks.filter(t => t._ft_deliverable_value === deliverable.ft_deliverableid).length +
+                              state.validationTasks.filter(vt => vt._ft_deliverable_value === deliverable.ft_deliverableid).length;
+
+            // Get processing state for this deliverable
+            const processingState = deliverableProcessingState[deliverable.ft_deliverableid];
+            const isProcessing = processingState && processingState.status === 'processing';
+            const isCompleted = processingState && processingState.status === 'completed';
+            const isError = processingState && processingState.status === 'error';
+            const hasConversationStatus = processingState && processingState.conversationStatus;
+
+            // Check if deliverable has tasks - if so, show as completed
+            const hasTasks = taskCount > 0;
+
+            // Determine icon and button state - now status-only (no direct click to process)
+            let processButtonHtml;
+            if (hasTasks && !isProcessing) {
+                // Has tasks - show completed icon (click opens conversation if available)
+                const convId = processingState?.conversationId;
+                if (convId) {
+                    processButtonHtml = `
+                        <button class="action-icon-btn process-action-btn status-closed has-tooltip" id="process-btn-${deliverable.ft_deliverableid}" onclick="openRecord('${ENTITIES.AGENT_CONVERSATION}', '${convId}', 'Agent Conversation')" data-tooltip="Tasks Created - Click to view conversation">
+                            <i class="ms-Icon ms-Icon--CheckMark process-icon"></i>
+                        </button>`;
+                } else {
+                    processButtonHtml = `
+                        <button class="action-icon-btn process-action-btn status-closed has-tooltip" id="process-btn-${deliverable.ft_deliverableid}" data-tooltip="Tasks Created">
+                            <i class="ms-Icon ms-Icon--CheckMark process-icon"></i>
+                        </button>`;
+                }
+            } else if (isProcessing || (hasConversationStatus && processingState.conversationStatus !== CONVERSATION_STATUS.CLOSED)) {
+                // Currently processing - show spinning icon (status only, disabled)
+                const convStatus = processingState?.conversationStatus;
+                let iconClass = 'ms-Icon--Sync';
+                let statusClass = 'status-in-progress';
+                let title = 'Processing...';
+
+                if (convStatus === CONVERSATION_STATUS.NEW) {
+                    iconClass = 'ms-Icon--CircleRing';
+                    statusClass = 'status-new';
+                    title = 'New - Waiting to start';
+                } else if (convStatus === CONVERSATION_STATUS.WAIT_FOR_REVIEW) {
+                    iconClass = 'ms-Icon--View';
+                    statusClass = 'status-wait-review';
+                    title = 'Wait For Review';
+                } else if (convStatus === CONVERSATION_STATUS.HAND_OVER) {
+                    iconClass = 'ms-Icon--Switch';
+                    statusClass = 'status-hand-over';
+                    title = 'Hand Over';
+                } else if (convStatus === CONVERSATION_STATUS.PENDING) {
+                    iconClass = 'ms-Icon--Pause';
+                    statusClass = 'status-pending';
+                    title = 'Pending';
+                }
+
+                const spinning = (convStatus === CONVERSATION_STATUS.IN_PROGRESS || !convStatus) ? ' spinning' : '';
+                processButtonHtml = `
+                    <button class="action-icon-btn process-action-btn ${statusClass} has-tooltip" id="process-btn-${deliverable.ft_deliverableid}" data-tooltip="${title}" disabled>
+                        <i class="ms-Icon ${iconClass} process-icon${spinning}"></i>
+                    </button>`;
+            } else if (isError) {
+                // Error state - status indicator only (no retry from row)
+                processButtonHtml = `
+                    <button class="action-icon-btn process-action-btn status-error has-tooltip" id="process-btn-${deliverable.ft_deliverableid}" data-tooltip="Error occurred">
+                        <i class="ms-Icon ms-Icon--ErrorBadge process-icon"></i>
+                    </button>`;
+            } else {
+                // Not processed - show muted circle icon (status indicator only)
+                processButtonHtml = `
+                    <button class="action-icon-btn process-action-btn status-not-processed has-tooltip" id="process-btn-${deliverable.ft_deliverableid}" data-tooltip="Not processed - use Process Deliverables button">
+                        <i class="ms-Icon ms-Icon--CircleRing process-icon"></i>
+                    </button>`;
+            }
+
+            html += `
+                <tr>
+                    <td>
+                        <div class="name-cell">
+                            <button class="open-record-btn has-tooltip" onclick="openRecord('${ENTITIES.DELIVERABLE}', '${deliverable.ft_deliverableid}', '${escapeHtml(deliverable.ft_name)}')" data-tooltip="Open record">
+                                <img src="/WebResources/ft_/icons/openinnewwindow.svg" alt="Open" class="btn-icon">
+                            </button>
+                            <span class="name-text">${escapeHtml(deliverable.ft_name)}</span>
+                            ${processButtonHtml}
+                            <button class="action-icon-btn task-count-btn has-tooltip" onclick="filterTasksByDeliverable('${deliverable.ft_deliverableid}', '${escapeHtml(deliverable.ft_name)}')" data-tooltip="View ${taskCount} Tasks for this Deliverable">
+                                <img src="/WebResources/ft_/icons/tasks.svg" alt="Tasks" class="action-icon">
+                                <span class="task-count-badge">${taskCount}</span>
+                            </button>
+                        </div>
+                    </td>
+                    <td class="description-cell${description ? ' has-tooltip' : ''}" data-tooltip="${escapeAttr(description)}">${escapeHtml(truncateText(description, 100))}</td>
+                    <td class="bpc-cell${bpcContent ? ' has-tooltip' : ''}" data-tooltip="${escapeAttr(bpcContent)}">${escapeHtml(truncateText(bpcContent, 80))}</td>
+                </tr>
+            `;
+        });
+
+        tbody.innerHTML = html;
+
+        // Render pagination
+        let paginationHtml = `<span class="pagination-info">Showing ${startIndex + 1}-${endIndex} of ${state.deliverables.length}</span>`;
+        paginationHtml += `<button onclick="changePage(${state.currentPage - 1})" ${state.currentPage === 1 ? 'disabled' : ''}>Previous</button>`;
+
+        for (let i = 1; i <= totalPages; i++) {
+            paginationHtml += `<button class="${i === state.currentPage ? 'active' : ''}" onclick="changePage(${i})">${i}</button>`;
+        }
+
+        paginationHtml += `<button onclick="changePage(${state.currentPage + 1})" ${state.currentPage === totalPages ? 'disabled' : ''}>Next</button>`;
+        pagination.innerHTML = paginationHtml;
+    }
+
+    // Render Tasks Gantt
+    function renderTasksGantt() {
+        const container = document.getElementById('tasks-gantt');
+        let allTasks = [
+            ...state.tasks.map(t => ({ ...t, isValidation: false })),
+            ...state.validationTasks.map(vt => ({ ...vt, ft_taskid: vt.ft_validationtaskid, isValidation: true }))
+        ];
+
+        // Apply filter if set
+        if (state.filteredDeliverableId) {
+            allTasks = allTasks.filter(t => t._ft_deliverable_value === state.filteredDeliverableId);
+        }
+
+        if (allTasks.length === 0) {
+            const message = state.filteredDeliverableId ? 'No tasks found for this deliverable' : 'No tasks found';
+            container.innerHTML = `<div class="empty-state"><i class="ms-Icon ms-Icon--TaskList"></i><p>${message}</p></div>`;
+            return;
+        }
+
+        const { minDate, maxDate } = getDateRange(allTasks, 'ft_start', 'ft_end');
+        const totalDays = Math.max(1, (maxDate - minDate) / (1000 * 60 * 60 * 24));
+
+        // Generate timeline header with weeks
+        const timelineHeader = generateTimelineHeader(minDate, maxDate, totalDays);
+
+        let rowsHtml = '';
+        allTasks.forEach(task => {
+            const status = task.isValidation ? 'validation' : getTaskStatusClass(task.ft_taskstatus);
+            const hasStartDate = task.ft_start != null;
+            const hasEndDate = task.ft_end != null;
+            const startDate = new Date(task.ft_start || minDate);
+            const endDate = new Date(task.ft_end || startDate);
+
+            const startOffset = Math.max(0, (startDate - minDate) / (1000 * 60 * 60 * 24));
+            const duration = Math.max(1, (endDate - startDate) / (1000 * 60 * 60 * 24));
+
+            const leftPercent = (startOffset / totalDays) * 100;
+            const widthPercent = Math.max(5, (duration / totalDays) * 100);
+
+            const entityName = task.isValidation ? ENTITIES.VALIDATION_TASK : ENTITIES.TASK;
+            const recordId = task.isValidation ? task.ft_validationtaskid : task.ft_taskid;
+
+            const tooltipText = task.ft_description
+                ? `${task.ft_name}\n\n${task.ft_description}`
+                : task.ft_name;
+
+            rowsHtml += `
+                <div class="gantt-row">
+                    <div class="gantt-label">
+                        <button class="open-record-btn has-tooltip" onclick="openRecord('${entityName}', '${recordId}', '${escapeHtml(task.ft_name)}')" data-tooltip="Open record">
+                            <img src="/WebResources/ft_/icons/openinnewwindow.svg" alt="Open" class="btn-icon">
+                        </button>
+                        <span class="gantt-label-text${tooltipText ? ' has-tooltip' : ''}" data-tooltip="${escapeAttr(tooltipText)}">${escapeHtml(task.ft_name)}</span>
+                        ${!task.isValidation ? (() => {
+                            const vtCount = state.validationTaskCounts[task.ft_taskid] || 0;
+                            const artCount = state.artifactCounts[task.ft_taskid] || 0;
+                            return `<button class="action-icon-btn has-tooltip" onclick="showTaskValidationTasks('${task.ft_taskid}', '${escapeAttr(task.ft_name)}')" data-tooltip="View Validation Tasks (${vtCount})">
+                            <img src="/WebResources/ft_/icons/validationtasks.svg" alt="Validation Tasks" class="action-icon">
+                            ${vtCount > 0 ? `<span class="icon-badge">${vtCount}</span>` : ''}
+                        </button>
+                        <button class="action-icon-btn has-tooltip" onclick="showTaskArtifacts('${task.ft_taskid}', '${escapeAttr(task.ft_name)}')" data-tooltip="View Artifacts (${artCount})">
+                            <img src="/WebResources/ft_/icons/artifacts.svg" alt="Artifacts" class="action-icon">
+                            ${artCount > 0 ? `<span class="icon-badge">${artCount}</span>` : ''}
+                        </button>`;
+                        })() : ''}
+                    </div>
+                    <div class="gantt-date-col">${hasStartDate ? formatDate(startDate) : '-'}</div>
+                    <div class="gantt-date-col">${hasEndDate ? formatDate(endDate) : '-'}</div>
+                    <div class="gantt-timeline">
+                        <div class="gantt-bar ${status}" style="left: ${leftPercent}%; width: ${widthPercent}%;"></div>
+                    </div>
+                </div>
+            `;
+        });
+
+        container.innerHTML = `
+            <div class="gantt-chart">
+                <div class="gantt-legend">
+                    <span class="legend-title">Status:</span>
+                    <span class="legend-item"><span class="legend-color status-not-started"></span>New</span>
+                    <span class="legend-item"><span class="legend-color status-submitted"></span>Submitted</span>
+                    <span class="legend-item"><span class="legend-color status-scheduled"></span>Scheduled</span>
+                    <span class="legend-item"><span class="legend-color status-in-progress"></span>In Progress</span>
+                    <span class="legend-item"><span class="legend-color status-wait-review"></span>Wait Review</span>
+                    <span class="legend-item"><span class="legend-color status-completed"></span>Completed</span>
+                    <span class="legend-item"><span class="legend-color status-failed"></span>Failed</span>
+                    <span class="legend-item"><span class="legend-color status-validation"></span>Validation</span>
+                </div>
+                <div class="gantt-header-row">
+                    <div class="gantt-label-header">Task</div>
+                    <div class="gantt-date-header">Start</div>
+                    <div class="gantt-date-header">End</div>
+                    <div class="gantt-timeline-header">${timelineHeader}</div>
+                </div>
+                <div class="gantt-body">
+                    ${rowsHtml}
+                </div>
+            </div>
+        `;
+    }
+
+    // Helper Functions
+    function getDateRange(items, startField, endField) {
+        const dates = items.flatMap(item => [
+            item[startField] ? new Date(item[startField]) : null,
+            item[endField] ? new Date(item[endField]) : null
+        ]).filter(d => d !== null);
+
+        if (dates.length === 0) {
+            const now = new Date();
+            return { minDate: now, maxDate: new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000) };
+        }
+
+        return {
+            minDate: new Date(Math.min(...dates)),
+            maxDate: new Date(Math.max(...dates))
+        };
+    }
+
+    function getPhaseClass(phase) {
+        const phaseMap = {
+            [PROJECT_PHASE.DISCOVERY]: 'phase-discovery',
+            [PROJECT_PHASE.INITIATE]: 'phase-initiate',
+            [PROJECT_PHASE.IMPLEMENT]: 'phase-implement',
+            [PROJECT_PHASE.PREPARE]: 'phase-prepare',
+            [PROJECT_PHASE.OPERATE]: 'phase-operate'
+        };
+        return phaseMap[phase] || 'phase-discovery';
+    }
+
+    function getPhaseIcon(phase) {
+        const iconMap = {
+            [PROJECT_PHASE.DISCOVERY]: 'Search',
+            [PROJECT_PHASE.INITIATE]: 'Rocket',
+            [PROJECT_PHASE.IMPLEMENT]: 'Settings',
+            [PROJECT_PHASE.PREPARE]: 'ClipboardList',
+            [PROJECT_PHASE.OPERATE]: 'Play'
+        };
+        return iconMap[phase] || 'CircleRing';
+    }
+
+    function getTaskStatusClass(status) {
+        const statusMap = {
+            [TASK_STATUS.NEW]: 'not-started',
+            [TASK_STATUS.SUBMITTED]: 'submitted',
+            [TASK_STATUS.SCHEDULED]: 'scheduled',
+            [TASK_STATUS.IN_PROGRESS]: 'in-progress',
+            [TASK_STATUS.WAIT_FOR_REVIEW]: 'wait-review',
+            [TASK_STATUS.PENDING]: 'pending',
+            [TASK_STATUS.COMPLETED]: 'completed',
+            [TASK_STATUS.COMPLETED_WARNING]: 'completed-warning',
+            [TASK_STATUS.FAILED]: 'failed'
+        };
+        return statusMap[status] || 'not-started';
+    }
+
+    function getTaskStatusLabel(status) {
+        const labelMap = {
+            [TASK_STATUS.NEW]: 'New',
+            [TASK_STATUS.SUBMITTED]: 'Submitted',
+            [TASK_STATUS.SCHEDULED]: 'Scheduled',
+            [TASK_STATUS.IN_PROGRESS]: 'In Progress',
+            [TASK_STATUS.WAIT_FOR_REVIEW]: 'Wait For Review',
+            [TASK_STATUS.PENDING]: 'Pending',
+            [TASK_STATUS.COMPLETED]: 'Completed',
+            [TASK_STATUS.COMPLETED_WARNING]: 'Completed - Warning',
+            [TASK_STATUS.FAILED]: 'Failed'
+        };
+        return labelMap[status] || 'Unknown';
+    }
+
+    function getTaskStatusIcon(status) {
+        const iconMap = {
+            [TASK_STATUS.NEW]: 'CircleRing',
+            [TASK_STATUS.SUBMITTED]: 'Send',
+            [TASK_STATUS.SCHEDULED]: 'Calendar',
+            [TASK_STATUS.IN_PROGRESS]: 'Clock',
+            [TASK_STATUS.WAIT_FOR_REVIEW]: 'View',
+            [TASK_STATUS.PENDING]: 'Pause',
+            [TASK_STATUS.COMPLETED]: 'CheckMark',
+            [TASK_STATUS.COMPLETED_WARNING]: 'Warning',
+            [TASK_STATUS.FAILED]: 'ErrorBadge'
+        };
+        return iconMap[status] || 'CircleRing';
+    }
+
+    function getConversationStatusClass(status) {
+        const statusMap = {
+            [CONVERSATION_STATUS.NEW]: 'conv-new',
+            [CONVERSATION_STATUS.IN_PROGRESS]: 'conv-in-progress',
+            [CONVERSATION_STATUS.WAIT_FOR_REVIEW]: 'conv-wait-review',
+            [CONVERSATION_STATUS.HAND_OVER]: 'conv-hand-over',
+            [CONVERSATION_STATUS.PENDING]: 'conv-pending',
+            [CONVERSATION_STATUS.CLOSED]: 'conv-closed'
+        };
+        return statusMap[status] || 'conv-new';
+    }
+
+    function getConversationStatusLabel(status) {
+        const labelMap = {
+            [CONVERSATION_STATUS.NEW]: 'New',
+            [CONVERSATION_STATUS.IN_PROGRESS]: 'In Progress',
+            [CONVERSATION_STATUS.WAIT_FOR_REVIEW]: 'Wait For Review',
+            [CONVERSATION_STATUS.HAND_OVER]: 'Hand Over',
+            [CONVERSATION_STATUS.PENDING]: 'Pending',
+            [CONVERSATION_STATUS.CLOSED]: 'Closed'
+        };
+        return labelMap[status] || 'Unknown';
+    }
+
+    function getConversationStatusIcon(status) {
+        const iconMap = {
+            [CONVERSATION_STATUS.NEW]: 'CircleRing',
+            [CONVERSATION_STATUS.IN_PROGRESS]: 'Clock',
+            [CONVERSATION_STATUS.WAIT_FOR_REVIEW]: 'View',
+            [CONVERSATION_STATUS.HAND_OVER]: 'Switch',
+            [CONVERSATION_STATUS.PENDING]: 'Pause',
+            [CONVERSATION_STATUS.CLOSED]: 'CheckMark'
+        };
+        return iconMap[status] || 'CircleRing';
+    }
+
+    function formatDate(date) {
+        return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    }
+
+    function formatDateRange(start, end) {
+        const s = formatDate(start);
+        const e = formatDate(end);
+        return s === e ? s : `${s} - ${e}`;
+    }
+
+    function escapeHtml(text) {
+        const div = document.createElement('div');
+        div.textContent = text || '';
+        return div.innerHTML;
+    }
+
+    function escapeAttr(text) {
+        return (text || '').replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/\n/g, '&#10;');
+    }
+
+    function truncateText(text, maxLength) {
+        if (!text) return '';
+        if (text.length <= maxLength) return text;
+        return text.substring(0, maxLength) + '...';
+    }
+
+    // Section Toggle
+    window.toggleSection = function(sectionId) {
+        const content = document.getElementById(`${sectionId}-content`);
+        const chevron = document.getElementById(`${sectionId}-chevron`);
+
+        content.classList.toggle('collapsed');
+        chevron.classList.toggle('collapsed');
+    };
+
+    // Pagination
+    window.changePage = function(page) {
+        const totalPages = Math.ceil(state.deliverables.length / state.pageSize);
+        if (page < 1 || page > totalPages) return;
+        state.currentPage = page;
+        renderDeliverablesTable();
+    };
+
+    // Open record in side panel - exposed globally
+    window.openRecord = function(entityName, recordId, recordName) {
+        openRecordInSidePanel(entityName, recordId, recordName);
+    };
+
+    // Panel Functions
+    window.showProjectDetails = function() {
+        const project = state.projects.find(p => p.ft_projectid === state.selectedProjectId);
+        if (!project) return;
+
+        // Open the project record in side panel
+        openRecordInSidePanel(ENTITIES.PROJECT, project.ft_projectid, project.ft_name);
+    };
+
+    window.closeProjectPanel = function() {
+        document.getElementById('project-panel').classList.remove('open');
+        document.getElementById('overlay').classList.remove('open');
+    };
+
+    window.closeTaskModal = function() {
+        document.getElementById('task-modal').classList.remove('open');
+        document.getElementById('overlay').classList.remove('open');
+    };
+
+    window.closeAllPanels = function() {
+        closeProjectPanel();
+        closeTaskModal();
+        const importModal = document.getElementById('import-modal');
+        if (importModal) {
+            importModal.classList.remove('open');
+        }
+        const submitTasksModal = document.getElementById('submit-tasks-modal');
+        if (submitTasksModal) {
+            submitTasksModal.classList.remove('open');
+        }
+        const recreateTasksModal = document.getElementById('recreate-tasks-modal');
+        if (recreateTasksModal) {
+            recreateTasksModal.classList.remove('open');
+        }
+        const processDeliverablesModal = document.getElementById('process-deliverables-modal');
+        if (processDeliverablesModal) {
+            processDeliverablesModal.classList.remove('open');
+        }
+    };
+
+    window.refreshData = function() {
+        state.filteredDeliverableId = null;
+        loadProjectData();
+    };
+
+    // Toggle Dark Mode
+    window.toggleDarkMode = function() {
+        const body = document.body;
+        const icon = document.getElementById('dark-mode-icon');
+        const btn = document.getElementById('dark-mode-btn');
+
+        body.classList.toggle('dark-mode');
+
+        const isDark = body.classList.contains('dark-mode');
+
+        // Update icon
+        if (icon) {
+            icon.src = isDark ? '/WebResources/ft_/icons/lightmode.svg' : '/WebResources/ft_/icons/darkmode.svg';
+            icon.alt = isDark ? 'Light Mode' : 'Dark Mode';
+        }
+        if (btn) {
+            btn.title = isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode';
+        }
+
+        // Save preference to localStorage
+        localStorage.setItem('darkMode', isDark ? 'true' : 'false');
+    };
+
+    // Initialize dark mode from saved preference
+    function initDarkMode() {
+        const savedMode = localStorage.getItem('darkMode');
+        if (savedMode === 'true') {
+            document.body.classList.add('dark-mode');
+            const icon = document.getElementById('dark-mode-icon');
+            const btn = document.getElementById('dark-mode-btn');
+            if (icon) {
+                icon.src = '/WebResources/ft_/icons/lightmode.svg';
+                icon.alt = 'Light Mode';
+            }
+            if (btn) {
+                btn.title = 'Switch to Light Mode';
+            }
+        }
+    }
+
+    // Show Help Panel
+    window.showHelp = function() {
+        const modal = document.getElementById('task-modal');
+        const modalBody = document.getElementById('task-modal-body');
+        const modalTitle = document.querySelector('.modal-title');
+
+        modalTitle.textContent = 'Dashboard Guide';
+
+        modalBody.innerHTML = `
+            <div class="help-content">
+                <div class="help-section">
+                    <h3><i class="ms-Icon ms-Icon--Header"></i> Header Controls</h3>
+                    <div class="help-items">
+                        <div class="help-item">
+                            <img src="/WebResources/ft_/icons/projects.svg" class="help-icon">
+                            <div><strong>Project Selector</strong> - Select a project to view its data. Select <strong>"+ Create New Project"</strong> to create a new project with business process catalog and feature profile.</div>
+                        </div>
+                        <div class="help-item">
+                            <img src="/WebResources/ft_/icons/edit.svg" class="help-icon">
+                            <div><strong>Edit Profile</strong> - Opens the import modal to edit the selected project's Business Process Catalog and Project Profile (features).</div>
+                        </div>
+                        <div class="help-item">
+                            <i class="ms-Icon ms-Icon--Info help-icon-ms"></i>
+                            <div><strong>Project Info</strong> - Opens the selected project record in a side panel</div>
+                        </div>
+                        <div class="help-item">
+                            <i class="ms-Icon ms-Icon--Refresh help-icon-ms"></i>
+                            <div><strong>Refresh</strong> - Reload all data from Dynamics 365</div>
+                        </div>
+                        <div class="help-item">
+                            <i class="ms-Icon ms-Icon--StatusCircleQuestionMark help-icon-ms"></i>
+                            <div><strong>Help</strong> - Show this help guide</div>
+                        </div>
+                        <div class="help-item">
+                            <img src="/WebResources/ft_/icons/darkmode.svg" class="help-icon">
+                            <div><strong>Dark Mode</strong> - Toggle between light and dark mode themes</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="help-section">
+                    <h3><i class="ms-Icon ms-Icon--Add"></i> Creating a New Project</h3>
+                    <p>Select <strong>"+ Create New Project"</strong> from the dropdown to open the project creation wizard.</p>
+                    <div class="help-items">
+                        <div class="help-item">
+                            <i class="ms-Icon ms-Icon--TextField help-icon-ms"></i>
+                            <div><strong>Project Details</strong> - Enter Name (required), Start Date, End Date, and Description. Project Phase defaults to "Discovery".</div>
+                        </div>
+                        <div class="help-item">
+                            <i class="ms-Icon ms-Icon--BulletedList help-icon-ms"></i>
+                            <div><strong>Business Processes</strong> - Select Business Processes → Processes → Scenarios from the catalog.</div>
+                        </div>
+                        <div class="help-item">
+                            <i class="ms-Icon ms-Icon--Product help-icon-ms"></i>
+                            <div><strong>Features</strong> - Select Products → Parent Features → Features to define the project profile.</div>
+                        </div>
+                        <div class="help-item">
+                            <i class="ms-Icon ms-Icon--Save help-icon-ms"></i>
+                            <div><strong>Create</strong> - Click "Create" to save the new project. The project will be automatically selected.</div>
+                        </div>
+                        <div class="help-item">
+                            <i class="ms-Icon ms-Icon--Add help-icon-ms"></i>
+                            <div><strong>Create Scenario</strong> - In the Business Process Catalog tab, click the "+" button next to Scenarios to create a custom scenario linked to a selected process.</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="help-section">
+                    <h3><img src="/WebResources/ft_/icons/milestones.svg" class="help-section-icon"> Milestones</h3>
+                    <p>Shows project milestones as a Gantt chart with timeline header (Year, Month, Weeks).</p>
+                    <div class="help-items">
+                        <div class="help-item">
+                            <i class="ms-Icon ms-Icon--OpenInNewWindow help-icon-ms"></i>
+                            <div><strong>Open Record</strong> - Opens the milestone record in a side panel</div>
+                        </div>
+                        <div class="help-item">
+                            <span class="help-color-box phase-discovery"></span>
+                            <div><strong>Phase Colors</strong> - Bars are colored by phase: <span class="phase-color-inline phase-discovery"></span>Discovery, <span class="phase-color-inline phase-initiate"></span>Initiate, <span class="phase-color-inline phase-implement"></span>Implement, <span class="phase-color-inline phase-prepare"></span>Prepare, <span class="phase-color-inline phase-operate"></span>Operate</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="help-section">
+                    <h3><img src="/WebResources/ft_/icons/deliverables.svg" class="help-section-icon"> Deliverables</h3>
+                    <p>Lists all deliverables for the selected project with description and business process catalog.</p>
+                    <div class="help-items">
+                        <div class="help-item">
+                            <i class="ms-Icon ms-Icon--OpenInNewWindow help-icon-ms"></i>
+                            <div><strong>Open Record</strong> - Opens the deliverable record in a side panel</div>
+                        </div>
+                        <div class="help-item">
+                            <i class="ms-Icon ms-Icon--Send help-icon-ms" style="color: #742774;"></i>
+                            <div><strong>Send to Chat</strong> - Sends "Run {Name} ({GUID})" to the chat input for agent processing</div>
+                        </div>
+                        <div class="help-item">
+                            <img src="/WebResources/ft_/icons/tasks.svg" class="help-icon">
+                            <div><strong>Filter Tasks</strong> - Filters the Tasks section to show only tasks for this deliverable</div>
+                        </div>
+                        <div class="help-item">
+                            <img src="/WebResources/ft_/icons/send.svg" class="help-icon">
+                            <div><strong>Process Deliverables</strong> - Select multiple deliverables to process in batch. Opens a modal to pick deliverables; one agent conversation is created for all selected items.</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="help-section">
+                    <h3><img src="/WebResources/ft_/icons/tasks.svg" class="help-section-icon"> Tasks Scheduling</h3>
+                    <p>Shows tasks and validation tasks as a Gantt chart with timeline header.</p>
+                    <div class="help-items">
+                        <div class="help-item">
+                            <i class="ms-Icon ms-Icon--OpenInNewWindow help-icon-ms"></i>
+                            <div><strong>Open Record</strong> - Opens the task record in a side panel</div>
+                        </div>
+                        <div class="help-item">
+                            <i class="ms-Icon ms-Icon--Send help-icon-ms" style="color: #742774;"></i>
+                            <div><strong>Send to Chat</strong> - Sends "Run {Name} ({GUID})" to the chat input for agent processing</div>
+                        </div>
+                        <div class="help-item">
+                            <img src="/WebResources/ft_/icons/artifacts.svg" class="help-icon">
+                            <div><strong>View Artifacts</strong> - Shows artifacts associated with this task</div>
+                        </div>
+                        <div class="help-item">
+                            <span class="help-color-box status-completed"></span>
+                            <div><strong>Status Colors</strong> - Bars are colored by status: New (gray), In Progress (yellow), Completed (green), Failed (red), etc.</div>
+                        </div>
+                        <div class="help-item">
+                            <img src="/WebResources/ft_/icons/send.svg" class="help-icon">
+                            <div><strong>Submit Tasks</strong> - Select tasks with "New" status to submit for batch processing. Opens a modal to pick tasks to send to the agent.</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="help-section">
+                    <h3><i class="ms-Icon ms-Icon--Chat"></i> Instructions To Agent</h3>
+                    <p>Access the Implementation Agent assistant panel (bottom right corner). Connects to Copilot Studio via Direct Line API.</p>
+                    <div class="help-items">
+                        <div class="help-item">
+                            <img src="/WebResources/ft_/icons/agentconversations.svg" class="help-icon">
+                            <div><strong>Recent Conversations</strong> - Shows the last 10 agent conversations for the selected project, ordered by Last Update. Click any conversation to open its record.</div>
+                        </div>
+                        <div class="help-item">
+                            <img src="/WebResources/ft_/icons/tasks.svg" class="help-icon">
+                            <div><strong>Recent Tasks</strong> - Shows the last 10 tasks for the selected project, ordered by Last Update. Click any task to open its record.</div>
+                        </div>
+                        <div class="help-item">
+                            <i class="ms-Icon ms-Icon--Refresh help-icon-ms"></i>
+                            <div><strong>Refresh</strong> - Click the refresh icon next to each section header to reload the latest data.</div>
+                        </div>
+                        <div class="help-item">
+                            <i class="ms-Icon ms-Icon--Send help-icon-ms"></i>
+                            <div><strong>Send Instructions</strong> - Type instructions and send to the Copilot Studio agent. Use the Send icons on deliverables/tasks to quickly populate commands.</div>
+                        </div>
+                        <div class="help-item">
+                            <i class="ms-Icon ms-Icon--PlugConnected help-icon-ms" style="color: #107c10;"></i>
+                            <div><strong>Connection Status</strong> - Badge shows: Offline (gray), Connecting (yellow), Connected (green), or Disconnected (red)</div>
+                        </div>
+                        <div class="help-item">
+                            <i class="ms-Icon ms-Icon--EraseTool help-icon-ms"></i>
+                            <div><strong>Clear Chat</strong> - Clear the current conversation and start a new one with the agent</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="help-section">
+                    <h3><i class="ms-Icon ms-Icon--TouchPointer"></i> Tips</h3>
+                    <ul class="help-tips">
+                        <li>Hover over milestone or task names to see description tooltips</li>
+                        <li>Click on section headers to collapse/expand sections</li>
+                        <li>Use the filter badge in Tasks section header to clear deliverable filter</li>
+                        <li>Scroll horizontally in Gantt charts to view the full timeline</li>
+                        <li>Use the Edit Profile button to update Business Process Catalog and Features for existing projects</li>
+                        <li>Selections are saved as JSON in the Project's ft_businessprocesscatalog and ft_projectprofile fields</li>
+                        <li>Press <kbd>Ctrl</kbd>+<kbd>B</kbd> to toggle the chat panel</li>
+                    </ul>
+                </div>
+            </div>
+        `;
+
+        modal.classList.add('open');
+        document.getElementById('overlay').classList.add('open');
+    };
+
+    // Show Business Process Catalog in modal
+    window.showBusinessProcessCatalog = function(deliverableName, bpcContent) {
+        if (!bpcContent) return;
+
+        const modal = document.getElementById('task-modal');
+        const modalBody = document.getElementById('task-modal-body');
+        const modalTitle = document.querySelector('.modal-title');
+
+        modalTitle.textContent = 'Business Process Catalog - ' + deliverableName;
+
+        // Parse and display BPC content (could be JSON or plain text)
+        let formattedContent = '';
+        try {
+            const bpcData = JSON.parse(bpcContent);
+            formattedContent = '<pre class="bpc-content">' + escapeHtml(JSON.stringify(bpcData, null, 2)) + '</pre>';
+        } catch {
+            // Plain text
+            formattedContent = '<div class="bpc-content">' + escapeHtml(bpcContent).replace(/\n/g, '<br>') + '</div>';
+        }
+
+        modalBody.innerHTML = formattedContent;
+        modal.classList.add('open');
+        document.getElementById('overlay').classList.add('open');
+    };
+
+    // Render a single artifact item
+    function renderArtifactItem(artifact, isInput) {
+        const hasEmptyContents = !artifact.ft_contents || artifact.ft_contents.trim() === '';
+        const showWarning = isInput && hasEmptyContents;
+        const createdOn = artifact.createdon ? formatDate(new Date(artifact.createdon)) : '-';
+        const contents = artifact.ft_contents || '';
+        const truncatedContents = truncateText(contents, 200);
+
+        return `
+            <div class="artifact-item${showWarning ? ' warning-artifact' : ''}">
+                <div class="artifact-header">
+                    <img src="/WebResources/ft_/icons/artifacts.svg" alt="" class="artifact-icon">
+                    <div class="artifact-info">
+                        <span class="artifact-name">${escapeHtml(artifact.ft_name)}${showWarning ? ' <img src="/WebResources/ft_/icons/info.svg" class="warning-icon" title="Input artifact has empty contents">' : ''}</span>
+                        <span class="artifact-meta">${escapeHtml(artifact.ft_type || 'Unknown Type')} | ${createdOn}</span>
+                    </div>
+                    <button class="open-record-btn has-tooltip" onclick="openRecord('${ENTITIES.ARTIFACT}', '${artifact.ft_artifactid}', '${escapeAttr(artifact.ft_name)}')" data-tooltip="Open record">
+                        <img src="/WebResources/ft_/icons/openinnewwindow.svg" alt="Open" class="btn-icon">
+                    </button>
+                </div>
+                ${contents ? `<div class="artifact-contents has-tooltip" data-tooltip="${escapeAttr(contents)}">${escapeHtml(truncatedContents)}</div>` : ''}
+            </div>
+        `;
+    }
+
+    // Show Task Artifacts in modal
+    window.showTaskArtifacts = async function(taskId, taskName) {
+        const modal = document.getElementById('task-modal');
+        const modalBody = document.getElementById('task-modal-body');
+        const modalTitle = document.querySelector('.modal-title');
+
+        modalTitle.textContent = 'Artifacts - ' + taskName;
+        modalBody.innerHTML = '<div class="loading">Loading artifacts...</div>';
+        modal.classList.add('open');
+        document.getElementById('overlay').classList.add('open');
+
+        try {
+            // Load artifacts for this task (include ft_direction for grouping)
+            const artifacts = await retrieveMultiple(
+                ENTITIES.ARTIFACT,
+                `?$filter=_ft_task_value eq ${taskId}&$select=ft_artifactid,ft_name,ft_type,ft_contents,ft_direction,createdon&$orderby=ft_direction,createdon desc`
+            );
+
+            if (artifacts.length === 0) {
+                modalBody.innerHTML = '<div class="empty-state"><i class="ms-Icon ms-Icon--Document"></i><p>No artifacts found for this task</p></div>';
+                return;
+            }
+
+            // Split artifacts by direction: input = 100000000, output = 100000100
+            const inputArtifacts = artifacts.filter(a => a.ft_direction === 100000000);
+            const outputArtifacts = artifacts.filter(a => a.ft_direction === 100000100);
+            // Artifacts without direction go to output section
+            const unassignedArtifacts = artifacts.filter(a => a.ft_direction !== 100000000 && a.ft_direction !== 100000100);
+
+            let html = '<div class="artifacts-list">';
+
+            // Input artifacts section
+            if (inputArtifacts.length > 0) {
+                html += '<div class="artifact-section"><h4 class="artifact-section-title">Input Artifacts</h4>';
+                inputArtifacts.forEach(artifact => {
+                    html += renderArtifactItem(artifact, true);
+                });
+                html += '</div>';
+            }
+
+            // Output artifacts section
+            if (outputArtifacts.length > 0 || unassignedArtifacts.length > 0) {
+                html += '<div class="artifact-section"><h4 class="artifact-section-title">Output Artifacts</h4>';
+                outputArtifacts.forEach(artifact => {
+                    html += renderArtifactItem(artifact, false);
+                });
+                unassignedArtifacts.forEach(artifact => {
+                    html += renderArtifactItem(artifact, false);
+                });
+                html += '</div>';
+            }
+
+            html += '</div>';
+
+            modalBody.innerHTML = html;
+        } catch (error) {
+            console.error('Error loading artifacts:', error);
+            modalBody.innerHTML = '<div class="empty-state"><i class="ms-Icon ms-Icon--Error"></i><p>Error loading artifacts</p></div>';
+        }
+    };
+
+    // Show Task Validation Tasks in modal
+    window.showTaskValidationTasks = async function(taskId, taskName) {
+        const modal = document.getElementById('task-modal');
+        const modalBody = document.getElementById('task-modal-body');
+        const modalTitle = document.querySelector('.modal-title');
+
+        modalTitle.textContent = 'Validation Tasks - ' + taskName;
+        modalBody.innerHTML = '<div class="loading">Loading validation tasks...</div>';
+        modal.classList.add('open');
+        document.getElementById('overlay').classList.add('open');
+
+        try {
+            // Load validation tasks for this task
+            const validationTasks = await retrieveMultiple(
+                ENTITIES.VALIDATION_TASK,
+                `?$filter=_ft_task_value eq ${taskId}&$select=ft_validationtaskid,ft_name,ft_description,ft_taskstatus,ft_sequence,ft_start,ft_end&$orderby=ft_sequence,ft_name`
+            );
+
+            if (validationTasks.length === 0) {
+                modalBody.innerHTML = '<div class="empty-state"><img src="/WebResources/ft_/icons/validationtasks.svg" alt="" class="empty-icon"><p>No validation tasks found for this task</p></div>';
+                return;
+            }
+
+            let html = '<div class="validation-tasks-list">';
+            validationTasks.forEach(vt => {
+                const status = getTaskStatusLabel(vt.ft_taskstatus);
+                const statusClass = getTaskStatusClass(vt.ft_taskstatus);
+                const startDate = vt.ft_start ? formatDate(new Date(vt.ft_start)) : '-';
+                const endDate = vt.ft_end ? formatDate(new Date(vt.ft_end)) : '-';
+                const description = vt.ft_description || '';
+                const truncatedDesc = truncateText(description, 150);
+
+                html += `
+                    <div class="validation-task-item">
+                        <div class="validation-task-header">
+                            <img src="/WebResources/ft_/icons/validationtasks.svg" alt="" class="validation-task-icon">
+                            <div class="validation-task-info">
+                                <a href="#" class="validation-task-name" onclick="openRecord('${ENTITIES.VALIDATION_TASK}', '${vt.ft_validationtaskid}', '${escapeAttr(vt.ft_name)}'); return false;">${escapeHtml(vt.ft_name)}</a>
+                                <span class="validation-task-meta">
+                                    <span class="status-badge ${statusClass}">${status}</span>
+                                    ${vt.ft_sequence ? `<span class="sequence-badge">Seq: ${escapeHtml(vt.ft_sequence)}</span>` : ''}
+                                    <span class="date-range">${startDate} - ${endDate}</span>
+                                </span>
+                            </div>
+                            <button class="open-record-btn has-tooltip" onclick="openRecord('${ENTITIES.VALIDATION_TASK}', '${vt.ft_validationtaskid}', '${escapeAttr(vt.ft_name)}')" data-tooltip="Open record">
+                                <img src="/WebResources/ft_/icons/openinnewwindow.svg" alt="Open" class="btn-icon">
+                            </button>
+                        </div>
+                        ${description ? `<div class="validation-task-description has-tooltip" data-tooltip="${escapeAttr(description)}">${escapeHtml(truncatedDesc)}</div>` : ''}
+                    </div>
+                `;
+            });
+            html += '</div>';
+
+            modalBody.innerHTML = html;
+        } catch (error) {
+            console.error('Error loading validation tasks:', error);
+            modalBody.innerHTML = '<div class="empty-state"><i class="ms-Icon ms-Icon--Error"></i><p>Error loading validation tasks</p></div>';
+        }
+    };
+
+    // Filter Tasks by Deliverable
+    window.filterTasksByDeliverable = function(deliverableId, deliverableName) {
+        state.filteredDeliverableId = deliverableId;
+
+        // Scroll to tasks section
+        const tasksSection = document.getElementById('tasks-content');
+        if (tasksSection.classList.contains('collapsed')) {
+            toggleSection('tasks');
+        }
+
+        // Re-render tasks with filter
+        renderTasksGantt();
+
+        // Show filter indicator
+        const sectionTitle = document.querySelector('#tasks-content').previousElementSibling.querySelector('.section-title');
+        if (sectionTitle) {
+            sectionTitle.innerHTML = `Tasks Scheduling <span class="filter-badge" onclick="clearTaskFilter(event)">Filtered: ${escapeHtml(deliverableName)} <i class="ms-Icon ms-Icon--Cancel"></i></span>`;
+        }
+
+        // Scroll to tasks section
+        document.querySelector('#tasks-content').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+
+    // Clear task filter
+    window.clearTaskFilter = function(event) {
+        if (event) event.stopPropagation();
+        state.filteredDeliverableId = null;
+
+        // Reset title
+        const sectionTitle = document.querySelector('#tasks-content').previousElementSibling.querySelector('.section-title');
+        if (sectionTitle) {
+            sectionTitle.textContent = 'Tasks Scheduling';
+        }
+
+        renderTasksGantt();
+    };
+
+    // Chat Widget Functions
+    window.toggleChat = function() {
+        const chatPanel = document.getElementById('chat-panel');
+        chatPanel.classList.toggle('open');
+
+        if (chatPanel.classList.contains('open')) {
+            document.getElementById('chat-input').focus();
+            loadRecentConversations();
+            loadRecentTasks();
+            // Initialize Direct Line connection if not already connected
+            if (!directLineState.isConnected && !directLineState.isConnecting) {
+                initializeDirectLine();
+            }
+        }
+    };
+
+    // Get Direct Line endpoint from configuration
+    async function getDirectLineEndpoint() {
+        if (!state.selectedProjectId) {
+            console.warn('No project selected, cannot get Direct Line endpoint');
+            return null;
+        }
+
+        try {
+            const configs = await retrieveMultiple(
+                ENTITIES.CONFIGURATION,
+                `?$filter=ft_name eq '${CONFIG_NAMES.DIRECT_LINE_ENDPOINT}' and _ft_project_value eq ${state.selectedProjectId}&$select=ft_configurationid,ft_name,ft_value`
+            );
+
+            if (configs.length > 0 && configs[0].ft_value) {
+                console.log('Direct Line endpoint found:', configs[0].ft_value);
+                return configs[0].ft_value;
+            } else {
+                console.warn('Direct Line endpoint configuration not found for selected project');
+                return null;
+            }
+        } catch (error) {
+            console.error('Error fetching Direct Line endpoint:', error);
+            return null;
+        }
+    }
+
+    // Direct Line API base URL
+    const DIRECT_LINE_BASE_URL = 'https://directline.botframework.com/v3/directline';
+
+    // Initialize Direct Line connection
+    async function initializeDirectLine() {
+        directLineState.isConnecting = true;
+        updateChatConnectionStatus('connecting');
+
+        try {
+            // Get the Direct Line token endpoint from configuration
+            const tokenEndpoint = await getDirectLineEndpoint();
+            if (!tokenEndpoint) {
+                updateChatConnectionStatus('error', 'Direct Line endpoint not configured for this project');
+                directLineState.isConnecting = false;
+                return;
+            }
+
+            console.log('Fetching token from:', tokenEndpoint);
+
+            // Step 1: Get token from Copilot Studio token endpoint
+            const tokenResponse = await fetch(tokenEndpoint, {
+                method: 'GET',
+                headers: {
+                    'Content-Type': 'application/json'
+                }
+            });
+
+            if (!tokenResponse.ok) {
+                throw new Error(`Failed to get token: ${tokenResponse.status}`);
+            }
+
+            const tokenData = await tokenResponse.json();
+            const token = tokenData.token;
+
+            if (!token) {
+                throw new Error('No token received from endpoint');
+            }
+
+            console.log('Token received, starting conversation...');
+            directLineState.token = token;
+            directLineState.endpoint = DIRECT_LINE_BASE_URL;
+
+            // Step 2: Start a conversation using the token
+            const conversationResponse = await fetch(`${DIRECT_LINE_BASE_URL}/conversations`, {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${token}`,
+                    'Content-Type': 'application/json'
+                }
+            });
+
+            if (!conversationResponse.ok) {
+                throw new Error(`Failed to start conversation: ${conversationResponse.status}`);
+            }
+
+            const conversationData = await conversationResponse.json();
+            directLineState.conversationId = conversationData.conversationId;
+            // Update token if a new one is provided
+            if (conversationData.token) {
+                directLineState.token = conversationData.token;
+            }
+            directLineState.isConnected = true;
+            directLineState.isConnecting = false;
+
+            console.log('Direct Line conversation started:', directLineState.conversationId);
+            updateChatConnectionStatus('connected');
+
+            // Start polling for messages
+            startMessagePolling();
+
+            // Send project context immediately after connection
+            await sendProjectContext();
+
+        } catch (error) {
+            console.error('Error initializing Direct Line:', error);
+            directLineState.isConnecting = false;
+            directLineState.isConnected = false;
+            updateChatConnectionStatus('error', error.message);
+        }
+    }
+
+    // Send project context to the agent immediately after connection
+    async function sendProjectContext() {
+        if (!state.selectedProjectId) {
+            console.log('No project selected, skipping project context message');
+            return;
+        }
+
+        try {
+            // Get project details
+            const project = state.projects.find(p => p.ft_projectid === state.selectedProjectId);
+            const projectName = project ? project.ft_name : 'Unknown Project';
+
+            const contextMessage = `Project Context: ${projectName} (${state.selectedProjectId})`;
+
+            console.log('Sending project context:', contextMessage);
+
+            const sent = await sendDirectLineActivity({
+                type: 'message',
+                text: contextMessage,
+                value: {
+                    action: 'setProjectContext',
+                    projectId: state.selectedProjectId,
+                    projectName: projectName
+                }
+            });
+
+            if (sent) {
+                console.log('Project context sent successfully');
+            } else {
+                console.warn('Failed to send project context');
+            }
+        } catch (error) {
+            console.error('Error sending project context:', error);
+        }
+    }
+
+    // Update chat connection status in UI
+    function updateChatConnectionStatus(status, errorMessage) {
+        const statusBadge = document.querySelector('.chat-status-badge');
+        const welcomeNotice = document.querySelector('.building-notice');
+
+        if (statusBadge) {
+            switch (status) {
+                case 'connecting':
+                    statusBadge.textContent = 'Connecting...';
+                    statusBadge.className = 'chat-status-badge connecting';
+                    break;
+                case 'connected':
+                    statusBadge.textContent = 'Connected';
+                    statusBadge.className = 'chat-status-badge connected';
+                    break;
+                case 'error':
+                    statusBadge.textContent = 'Disconnected';
+                    statusBadge.className = 'chat-status-badge error';
+                    break;
+                default:
+                    statusBadge.textContent = 'Offline';
+                    statusBadge.className = 'chat-status-badge';
+            }
+        }
+
+        if (welcomeNotice) {
+            switch (status) {
+                case 'connecting':
+                    welcomeNotice.innerHTML = '<i class="ms-Icon ms-Icon--Sync"></i><span>Connecting to Implementation Agent...</span>';
+                    break;
+                case 'connected':
+                    welcomeNotice.innerHTML = '<i class="ms-Icon ms-Icon--PlugConnected"></i><span>Connected! You can now send messages to the agent.</span>';
+                    welcomeNotice.style.backgroundColor = '#dff6dd';
+                    welcomeNotice.style.borderColor = '#107c10';
+                    welcomeNotice.style.color = '#107c10';
+                    break;
+                case 'error':
+                    welcomeNotice.innerHTML = `<i class="ms-Icon ms-Icon--ErrorBadge"></i><span>${errorMessage || 'Unable to connect. Please try again.'}</span>`;
+                    welcomeNotice.style.backgroundColor = '#fde7e9';
+                    welcomeNotice.style.borderColor = '#d13438';
+                    welcomeNotice.style.color = '#d13438';
+                    break;
+            }
+        }
+    }
+
+    // Start polling for messages from Direct Line
+    function startMessagePolling() {
+        if (directLineState.pollInterval) {
+            clearInterval(directLineState.pollInterval);
+        }
+
+        directLineState.pollInterval = setInterval(async () => {
+            if (!directLineState.isConnected || !directLineState.conversationId) {
+                return;
+            }
+
+            try {
+                let url = `${directLineState.endpoint}/conversations/${directLineState.conversationId}/activities`;
+                if (directLineState.watermark) {
+                    url += `?watermark=${directLineState.watermark}`;
+                }
+
+                const response = await fetch(url, {
+                    method: 'GET',
+                    headers: {
+                        'Authorization': `Bearer ${directLineState.token}`,
+                        'Content-Type': 'application/json'
+                    }
+                });
+
+                if (!response.ok) {
+                    console.error('Error polling messages:', response.status);
+                    return;
+                }
+
+                const data = await response.json();
+                directLineState.watermark = data.watermark;
+
+                // Process new activities
+                if (data.activities && data.activities.length > 0) {
+                    data.activities.forEach(activity => {
+                        // Only show messages from the bot (not echoed user messages)
+                        if (activity.type === 'message' && activity.from && activity.from.role === 'bot') {
+                            displayBotMessage(activity);
+                        }
+                    });
+                }
+            } catch (error) {
+                console.error('Error polling Direct Line messages:', error);
+            }
+        }, 1000); // Poll every 1 second
+    }
+
+    // Stop message polling
+    function stopMessagePolling() {
+        if (directLineState.pollInterval) {
+            clearInterval(directLineState.pollInterval);
+            directLineState.pollInterval = null;
+        }
+    }
+
+    // Display bot message in chat
+    function displayBotMessage(activity) {
+        const messagesContainer = document.getElementById('chat-messages');
+
+        // Remove typing indicator if present
+        const typingIndicator = document.getElementById('typing-indicator');
+        if (typingIndicator) {
+            typingIndicator.remove();
+        }
+
+        // Build message content
+        let messageContent = '';
+
+        if (activity.text) {
+            messageContent = escapeHtml(activity.text).replace(/\n/g, '<br>');
+        }
+
+        // Handle attachments (cards, etc.)
+        if (activity.attachments && activity.attachments.length > 0) {
+            activity.attachments.forEach(attachment => {
+                if (attachment.contentType === 'application/vnd.microsoft.card.adaptive') {
+                    messageContent += renderAdaptiveCard(attachment.content);
+                } else if (attachment.contentType === 'application/vnd.microsoft.card.hero') {
+                    messageContent += renderHeroCard(attachment.content);
+                }
+            });
+        }
+
+        if (messageContent) {
+            messagesContainer.innerHTML += `
+                <div class="chat-message bot">
+                    <div class="chat-bubble">${messageContent}</div>
+                </div>
+            `;
+
+            // Scroll to bottom
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        }
+    }
+
+    // Simple Adaptive Card renderer (basic support)
+    function renderAdaptiveCard(card) {
+        let html = '<div class="adaptive-card">';
+
+        if (card.body) {
+            card.body.forEach(element => {
+                if (element.type === 'TextBlock') {
+                    const weight = element.weight === 'Bolder' ? 'font-weight: bold;' : '';
+                    const size = element.size === 'Large' ? 'font-size: 16px;' : (element.size === 'Small' ? 'font-size: 12px;' : '');
+                    html += `<div style="${weight}${size}">${escapeHtml(element.text)}</div>`;
+                } else if (element.type === 'Image') {
+                    html += `<img src="${element.url}" alt="" style="max-width: 100%;">`;
+                }
+            });
+        }
+
+        if (card.actions) {
+            html += '<div class="card-actions">';
+            card.actions.forEach(action => {
+                if (action.type === 'Action.OpenUrl') {
+                    html += `<a href="${action.url}" target="_blank" class="card-action-btn">${escapeHtml(action.title)}</a>`;
+                } else if (action.type === 'Action.Submit') {
+                    html += `<button class="card-action-btn" onclick="handleCardAction('${escapeAttr(JSON.stringify(action.data))}')">${escapeHtml(action.title)}</button>`;
+                }
+            });
+            html += '</div>';
+        }
+
+        html += '</div>';
+        return html;
+    }
+
+    // Simple Hero Card renderer
+    function renderHeroCard(card) {
+        let html = '<div class="hero-card">';
+
+        if (card.title) {
+            html += `<div class="hero-title">${escapeHtml(card.title)}</div>`;
+        }
+        if (card.subtitle) {
+            html += `<div class="hero-subtitle">${escapeHtml(card.subtitle)}</div>`;
+        }
+        if (card.text) {
+            html += `<div class="hero-text">${escapeHtml(card.text)}</div>`;
+        }
+        if (card.buttons) {
+            html += '<div class="card-actions">';
+            card.buttons.forEach(button => {
+                if (button.type === 'openUrl') {
+                    html += `<a href="${button.value}" target="_blank" class="card-action-btn">${escapeHtml(button.title)}</a>`;
+                } else if (button.type === 'imBack' || button.type === 'postBack') {
+                    html += `<button class="card-action-btn" onclick="sendCardMessage('${escapeAttr(button.value)}')">${escapeHtml(button.title)}</button>`;
+                }
+            });
+            html += '</div>';
+        }
+
+        html += '</div>';
+        return html;
+    }
+
+    // Handle card action
+    window.handleCardAction = function(dataJson) {
+        try {
+            const data = JSON.parse(dataJson);
+            sendDirectLineActivity({
+                type: 'message',
+                value: data
+            });
+        } catch (error) {
+            console.error('Error handling card action:', error);
+        }
+    };
+
+    // Send card message (for imBack/postBack buttons)
+    window.sendCardMessage = function(message) {
+        const input = document.getElementById('chat-input');
+        input.value = message;
+        sendChatMessage();
+    };
+
+    // Process Deliverable - Creates Agent Conversation and sends to Direct Line
+    window.processDeliverable = async function(deliverableId, deliverableName) {
+        // Check if already processing
+        if (deliverableProcessingState[deliverableId]?.status === 'processing') {
+            console.log('Deliverable already being processed:', deliverableId);
+            return;
+        }
+
+        // Check if project is selected
+        if (!state.selectedProjectId) {
+            showToast('No Project Selected', 'Please select a project first.', 'warning');
+            return;
+        }
+
+        // Update state to processing
+        deliverableProcessingState[deliverableId] = { status: 'processing', conversationId: null, pollInterval: null };
+        updateDeliverableProcessButton(deliverableId);
+
+        try {
+            // Step 1: Create Agent Conversation
+            const conversationName = `Process: ${deliverableName}`;
+            const context = JSON.stringify({
+                type: 'Deliverable',
+                name: deliverableName,
+                id: deliverableId
+            });
+
+            const conversationData = {
+                ft_name: conversationName,
+                ft_conversationstatus: CONVERSATION_STATUS.NEW,
+                ft_context: context,
+                ft_targetagent: '100000100', // Orchestrator
+                'ft_project@odata.bind': `/ft_projects(${state.selectedProjectId})`
+            };
+
+            const createdConversation = await Xrm.WebApi.createRecord(ENTITIES.AGENT_CONVERSATION, conversationData);
+            const conversationId = createdConversation.id;
+            console.log('Created Agent Conversation:', conversationId);
+
+            // Update state with conversation ID
+            deliverableProcessingState[deliverableId].conversationId = conversationId;
+
+            // Step 2: Initialize Direct Line if not connected
+            if (!directLineState.isConnected) {
+                if (!directLineState.isConnecting) {
+                    await initializeDirectLine();
+                }
+                // Wait for connection
+                let waitCount = 0;
+                while (!directLineState.isConnected && waitCount < 20) {
+                    await new Promise(resolve => setTimeout(resolve, 500));
+                    waitCount++;
+                }
+                if (!directLineState.isConnected) {
+                    throw new Error('Failed to connect to Direct Line');
+                }
+            }
+
+            // Step 3: Send message via Direct Line (deliverable info is in Agent Conversation context)
+            const message = `Process Deliverable: ${conversationId}`;
+            const sent = await sendDirectLineActivity({
+                type: 'message',
+                text: message,
+                value: {
+                    action: 'processDeliverable',
+                    agentConversationId: conversationId,
+                    projectId: state.selectedProjectId
+                }
+            });
+
+            if (!sent) {
+                throw new Error('Failed to send message via Direct Line');
+            }
+
+            console.log('Sent Direct Line message for deliverable:', deliverableId);
+
+            // Step 4: Start polling for conversation status
+            startConversationPolling(deliverableId, conversationId);
+
+            showToast('Processing Started', `Processing "${deliverableName}" has been initiated.`, 'info');
+
+        } catch (error) {
+            console.error('Error processing deliverable:', error);
+            deliverableProcessingState[deliverableId] = { status: 'error', conversationId: null, pollInterval: null };
+            updateDeliverableProcessButton(deliverableId);
+            showToast('Error', `Failed to process deliverable: ${error.message}`, 'error');
+        }
+    };
+
+    // Update the process button UI for a deliverable based on conversation status
+    // Now status-only - no direct click to process from row
+    function updateDeliverableProcessButton(deliverableId) {
+        const btn = document.getElementById(`process-btn-${deliverableId}`);
+        if (!btn) return;
+
+        const processingState = deliverableProcessingState[deliverableId];
+        const status = processingState?.status;
+        const convStatus = processingState?.conversationStatus;
+
+        // Map conversation status to icon and style
+        // Conversation Status: New (100000100), In Progress (100000200), Wait For Review (100000300),
+        // Hand Over (100000400), Pending (100000500), Closed (100000600)
+        if (status === 'error') {
+            // Error state - status indicator only (no retry from row)
+            btn.className = 'action-icon-btn process-action-btn status-error';
+            btn.disabled = true;
+            btn.title = 'Error occurred';
+            btn.innerHTML = '<i class="ms-Icon ms-Icon--ErrorBadge process-icon"></i>';
+            btn.onclick = null;
+        } else if (status === 'completed' || convStatus === CONVERSATION_STATUS.CLOSED) {
+            btn.className = 'action-icon-btn process-action-btn status-closed';
+            btn.disabled = false;
+            btn.title = 'Completed - Click to view conversation';
+            btn.innerHTML = '<i class="ms-Icon ms-Icon--CheckMark process-icon"></i>';
+            btn.onclick = function() { openRecord(ENTITIES.AGENT_CONVERSATION, processingState.conversationId, 'Agent Conversation'); };
+        } else if (convStatus === CONVERSATION_STATUS.NEW) {
+            btn.className = 'action-icon-btn process-action-btn status-new';
+            btn.disabled = true;
+            btn.title = 'New - Waiting to start';
+            btn.innerHTML = '<i class="ms-Icon ms-Icon--CircleRing process-icon"></i>';
+            btn.onclick = null;
+        } else if (convStatus === CONVERSATION_STATUS.IN_PROGRESS) {
+            btn.className = 'action-icon-btn process-action-btn status-in-progress';
+            btn.disabled = true;
+            btn.title = 'In Progress';
+            btn.innerHTML = '<i class="ms-Icon ms-Icon--Sync process-icon spinning"></i>';
+            btn.onclick = null;
+        } else if (convStatus === CONVERSATION_STATUS.WAIT_FOR_REVIEW) {
+            btn.className = 'action-icon-btn process-action-btn status-wait-review';
+            btn.disabled = false;
+            btn.title = 'Wait For Review - Click to view conversation';
+            btn.innerHTML = '<i class="ms-Icon ms-Icon--View process-icon"></i>';
+            btn.onclick = function() { openRecord(ENTITIES.AGENT_CONVERSATION, processingState.conversationId, 'Agent Conversation'); };
+        } else if (convStatus === CONVERSATION_STATUS.HAND_OVER) {
+            btn.className = 'action-icon-btn process-action-btn status-hand-over';
+            btn.disabled = false;
+            btn.title = 'Hand Over - Click to view conversation';
+            btn.innerHTML = '<i class="ms-Icon ms-Icon--Switch process-icon"></i>';
+            btn.onclick = function() { openRecord(ENTITIES.AGENT_CONVERSATION, processingState.conversationId, 'Agent Conversation'); };
+        } else if (convStatus === CONVERSATION_STATUS.PENDING) {
+            btn.className = 'action-icon-btn process-action-btn status-pending';
+            btn.disabled = false;
+            btn.title = 'Pending - Click to view conversation';
+            btn.innerHTML = '<i class="ms-Icon ms-Icon--Pause process-icon"></i>';
+            btn.onclick = function() { openRecord(ENTITIES.AGENT_CONVERSATION, processingState.conversationId, 'Agent Conversation'); };
+        } else if (status === 'processing') {
+            btn.className = 'action-icon-btn process-action-btn status-in-progress';
+            btn.disabled = true;
+            btn.title = 'Processing...';
+            btn.innerHTML = '<i class="ms-Icon ms-Icon--Sync process-icon spinning"></i>';
+            btn.onclick = null;
+        } else {
+            // Default - not processed (status indicator only)
+            btn.className = 'action-icon-btn process-action-btn status-not-processed';
+            btn.disabled = true;
+            btn.title = 'Not processed - use Process Deliverables button';
+            btn.innerHTML = '<i class="ms-Icon ms-Icon--CircleRing process-icon"></i>';
+            btn.onclick = null;
+        }
+    }
+
+    // Start polling for Agent Conversation status
+    function startConversationPolling(deliverableId, conversationId) {
+        // Clear any existing poll interval
+        if (deliverableProcessingState[deliverableId]?.pollInterval) {
+            clearInterval(deliverableProcessingState[deliverableId].pollInterval);
+        }
+
+        const pollInterval = setInterval(async () => {
+            try {
+                const conversation = await Xrm.WebApi.retrieveRecord(
+                    ENTITIES.AGENT_CONVERSATION,
+                    conversationId,
+                    '?$select=ft_conversationstatus'
+                );
+
+                const convStatus = conversation.ft_conversationstatus;
+                const currentState = deliverableProcessingState[deliverableId];
+
+                // Update the conversation status in state
+                deliverableProcessingState[deliverableId] = {
+                    ...currentState,
+                    conversationStatus: convStatus
+                };
+
+                // Update the button to reflect current status
+                updateDeliverableProcessButton(deliverableId);
+
+                // Check if completed (Closed = 100000600) - stop polling
+                if (convStatus === CONVERSATION_STATUS.CLOSED) {
+                    clearInterval(pollInterval);
+                    deliverableProcessingState[deliverableId] = {
+                        status: 'completed',
+                        conversationId: conversationId,
+                        conversationStatus: convStatus,
+                        pollInterval: null
+                    };
+                    updateDeliverableProcessButton(deliverableId);
+
+                    const deliverable = state.deliverables.find(d => d.ft_deliverableid === deliverableId);
+                    showToast('Processing Complete', `"${deliverable?.ft_name || 'Deliverable'}" has been processed successfully.`, 'success');
+
+                    // Refresh tasks data after completion
+                    await loadTasks();
+                }
+
+            } catch (error) {
+                console.error('Error polling conversation status:', error);
+                // Don't stop polling on error, just log it
+            }
+        }, 5000); // Poll every 5 seconds
+
+        deliverableProcessingState[deliverableId].pollInterval = pollInterval;
+    }
+
+    // ==========================================
+    // RECREATE TASKS MODAL
+    // ==========================================
+
+    // State for recreate tasks modal
+    let recreateTasksState = {
+        deliverableId: null,
+        deliverableName: null,
+        latestConversationId: null
+    };
+
+    // Show recreate tasks popup
+    window.showRecreateTasksPopup = async function(deliverableId, deliverableName) {
+        recreateTasksState.deliverableId = deliverableId;
+        recreateTasksState.deliverableName = deliverableName;
+        recreateTasksState.latestConversationId = null;
+
+        // Update the modal content
+        document.getElementById('recreate-deliverable-name').textContent = deliverableName;
+
+        // Hide conversation link initially
+        document.getElementById('recreate-conversation-link').style.display = 'none';
+
+        // Open the modal
+        document.getElementById('recreate-tasks-modal').classList.add('open');
+        document.getElementById('overlay').classList.add('open');
+
+        // Try to find the latest closed conversation for this deliverable
+        try {
+            const conversations = await retrieveMultiple(
+                ENTITIES.AGENT_CONVERSATION,
+                `?$filter=_ft_project_value eq ${state.selectedProjectId} and ft_conversationstatus eq ${CONVERSATION_STATUS.CLOSED}&$select=ft_agentconversationid,ft_name,ft_context,modifiedon&$orderby=modifiedon desc`
+            );
+
+            // Find conversation with matching deliverable in context
+            for (const conv of conversations) {
+                try {
+                    if (!conv.ft_context) continue;
+                    const context = JSON.parse(conv.ft_context);
+                    if (context.type === 'Deliverable' && context.id === deliverableId) {
+                        recreateTasksState.latestConversationId = conv.ft_agentconversationid;
+
+                        // Show the conversation link
+                        const linkContainer = document.getElementById('recreate-conversation-link');
+                        const anchor = document.getElementById('recreate-conversation-anchor');
+                        anchor.textContent = `View latest conversation: ${conv.ft_name}`;
+                        anchor.onclick = function() {
+                            openRecord(ENTITIES.AGENT_CONVERSATION, conv.ft_agentconversationid, conv.ft_name);
+                            return false;
+                        };
+                        linkContainer.style.display = 'flex';
+                        break;
+                    }
+                } catch (e) {
+                    // Skip if context parse fails
+                }
+            }
+        } catch (error) {
+            console.error('Error finding latest conversation:', error);
+        }
+    };
+
+    // Close recreate tasks modal
+    window.closeRecreateTasksModal = function() {
+        document.getElementById('recreate-tasks-modal').classList.remove('open');
+        document.getElementById('overlay').classList.remove('open');
+    };
+
+    // Confirm recreate tasks
+    window.confirmRecreateTasks = function() {
+        closeRecreateTasksModal();
+        // Process the deliverable again
+        processDeliverable(recreateTasksState.deliverableId, recreateTasksState.deliverableName);
+    };
+
+    // Legacy function for backward compatibility
+    window.sendToChat = function(name, guid) {
+        const input = document.getElementById('chat-input');
+        const chatPanel = document.getElementById('chat-panel');
+
+        // Open chat panel if not already open
+        if (!chatPanel.classList.contains('open')) {
+            toggleChat();
+        }
+
+        // Set the chat input with "Run {Name} ({GUID})"
+        input.value = `Run ${name} (${guid})`;
+        input.focus();
+    };
+
+    // Send activity to Direct Line
+    async function sendDirectLineActivity(activity) {
+        if (!directLineState.isConnected || !directLineState.conversationId) {
+            console.error('Direct Line not connected');
+            return false;
+        }
+
+        try {
+            const response = await fetch(
+                `${directLineState.endpoint}/conversations/${directLineState.conversationId}/activities`,
+                {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': `Bearer ${directLineState.token}`,
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        type: activity.type || 'message',
+                        from: { id: 'user', name: 'User' },
+                        text: activity.text || '',
+                        value: activity.value || undefined
+                    })
+                }
+            );
+
+            if (!response.ok) {
+                throw new Error(`Failed to send message: ${response.status}`);
+            }
+
+            return true;
+        } catch (error) {
+            console.error('Error sending Direct Line activity:', error);
+            return false;
+        }
+    }
+
+    // Format time for conversation display (e.g., "10:30 AM")
+    function formatTime(date) {
+        return date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+    }
+
+    // Format date/time for conversation display (e.g., "Jan 28, 10:30 AM")
+    function formatDateTime(date) {
+        const today = new Date();
+        const isToday = date.toDateString() === today.toDateString();
+
+        if (isToday) {
+            return formatTime(date);
+        } else {
+            return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ', ' + formatTime(date);
+        }
+    }
+
+    async function loadRecentConversations() {
+        const listContainer = document.getElementById('conversations-list');
+        listContainer.innerHTML = '<div class="conversations-loading">Loading...</div>';
+
+        try {
+            // Check if a project is selected
+            if (!state.selectedProjectId) {
+                listContainer.innerHTML = '<div class="conversations-empty">Select a project to view conversations</div>';
+                return;
+            }
+
+            // Load last 10 agent conversations for the selected project, ordered by modified on
+            const conversations = await retrieveMultiple(
+                ENTITIES.AGENT_CONVERSATION,
+                `?$filter=_ft_project_value eq ${state.selectedProjectId}&$select=ft_agentconversationid,ft_name,ft_targetagent,ft_conversationstatus,createdon,modifiedon&$orderby=modifiedon desc&$top=10`
+            );
+
+            if (conversations.length === 0) {
+                listContainer.innerHTML = '<div class="conversations-empty">No conversations for this project</div>';
+                return;
+            }
+
+            let html = '';
+            conversations.forEach(conv => {
+                const targetAgentValue = conv.ft_targetagent;
+                const targetAgentName = TARGET_AGENT[targetAgentValue] || 'Unknown Agent';
+                const statusClass = getConversationStatusClass(conv.ft_conversationstatus);
+                const statusLabel = getConversationStatusLabel(conv.ft_conversationstatus);
+                const statusIcon = getConversationStatusIcon(conv.ft_conversationstatus);
+                const createdOn = conv.createdon ? formatDateTime(new Date(conv.createdon)) : '-';
+                const modifiedOn = conv.modifiedon ? formatDateTime(new Date(conv.modifiedon)) : '-';
+
+                html += `
+                    <div class="conversation-item" onclick="openRecord('${ENTITIES.AGENT_CONVERSATION}', '${conv.ft_agentconversationid}', '${escapeHtml(conv.ft_name)}')">
+                        <div class="conversation-info">
+                            <div class="conversation-name">${escapeHtml(conv.ft_name)}</div>
+                            <div class="conversation-meta">
+                                <span class="conversation-agent-badge">${escapeHtml(targetAgentName)}</span>
+                                <span class="status-badge ${statusClass}">
+                                    <i class="ms-Icon ms-Icon--${statusIcon}"></i>
+                                    ${statusLabel}
+                                </span>
+                            </div>
+                            <div class="conversation-dates">
+                                <span class="conversation-date"><i class="ms-Icon ms-Icon--DateTime"></i> Start: ${createdOn}</span>
+                                <span class="conversation-date"><i class="ms-Icon ms-Icon--History"></i> Last Update: ${modifiedOn}</span>
+                            </div>
+                        </div>
+                        <span class="conversation-link has-tooltip" data-tooltip="Open record">
+                            <img src="/WebResources/ft_/icons/openinnewwindow.svg" alt="Open" class="btn-icon">
+                        </span>
+                    </div>
+                `;
+            });
+
+            listContainer.innerHTML = html;
+        } catch (error) {
+            console.error('Error loading conversations:', error);
+            listContainer.innerHTML = '<div class="conversations-empty">Unable to load conversations</div>';
+        }
+    }
+
+    async function loadRecentTasks() {
+        const listContainer = document.getElementById('recent-tasks-list');
+        listContainer.innerHTML = '<div class="conversations-loading">Loading...</div>';
+
+        try {
+            // Check if a project is selected
+            if (!state.selectedProjectId) {
+                listContainer.innerHTML = '<div class="conversations-empty">Select a project to view tasks</div>';
+                return;
+            }
+
+            // Load last 10 tasks for the selected project (via deliverable), ordered by modified on
+            const tasks = await retrieveMultiple(
+                ENTITIES.TASK,
+                `?$filter=ft_deliverable/_ft_project_value eq ${state.selectedProjectId}&$select=ft_taskid,ft_name,ft_taskstatus,createdon,modifiedon&$orderby=modifiedon desc&$top=10`
+            );
+
+            if (tasks.length === 0) {
+                listContainer.innerHTML = '<div class="conversations-empty">No tasks for this project</div>';
+                return;
+            }
+
+            let html = '';
+            tasks.forEach(task => {
+                const statusClass = getTaskStatusClass(task.ft_taskstatus);
+                const statusLabel = getTaskStatusLabel(task.ft_taskstatus);
+                const statusIcon = getTaskStatusIcon(task.ft_taskstatus);
+                const modifiedOn = task.modifiedon ? formatDateTime(new Date(task.modifiedon)) : '-';
+
+                html += `
+                    <div class="conversation-item" onclick="openRecord('${ENTITIES.TASK}', '${task.ft_taskid}', '${escapeHtml(task.ft_name)}')">
+                        <div class="conversation-info">
+                            <div class="conversation-name">${escapeHtml(task.ft_name)}</div>
+                            <div class="conversation-agent">
+                                <span class="status-badge ${statusClass}">
+                                    <i class="ms-Icon ms-Icon--${statusIcon}"></i>
+                                    ${statusLabel}
+                                </span>
+                            </div>
+                            <div class="conversation-dates">
+                                <span class="conversation-date"><i class="ms-Icon ms-Icon--History"></i> Last Update: ${modifiedOn}</span>
+                            </div>
+                        </div>
+                        <span class="conversation-link">
+                            <img src="/WebResources/ft_/icons/openinnewwindow.svg" alt="Open" class="btn-icon">
+                        </span>
+                    </div>
+                `;
+            });
+
+            listContainer.innerHTML = html;
+        } catch (error) {
+            console.error('Error loading recent tasks:', error);
+            listContainer.innerHTML = '<div class="conversations-empty">Unable to load tasks</div>';
+        }
+    }
+
+    window.refreshRecentConversations = async function() {
+        const btn = event.currentTarget;
+        btn.classList.add('refreshing');
+        await loadRecentConversations();
+        btn.classList.remove('refreshing');
+    };
+
+    window.refreshRecentTasks = async function() {
+        const btn = event.currentTarget;
+        btn.classList.add('refreshing');
+        await loadRecentTasks();
+        btn.classList.remove('refreshing');
+    };
+
+    window.handleChatKeypress = function(event) {
+        if (event.key === 'Enter') {
+            sendChatMessage();
+        }
+    };
+
+    window.sendChatMessage = async function() {
+        const input = document.getElementById('chat-input');
+        const message = input.value.trim();
+
+        if (!message) return;
+
+        const messagesContainer = document.getElementById('chat-messages');
+
+        // Clear welcome message if first message
+        const welcome = messagesContainer.querySelector('.chat-welcome');
+        if (welcome) {
+            welcome.remove();
+        }
+
+        // Add user message
+        messagesContainer.innerHTML += `
+            <div class="chat-message user">
+                <div class="chat-bubble">${escapeHtml(message)}</div>
+            </div>
+        `;
+
+        // Clear input
+        input.value = '';
+
+        // Show typing indicator
+        messagesContainer.innerHTML += `
+            <div class="chat-message bot" id="typing-indicator">
+                <div class="chat-bubble">
+                    <div class="typing-indicator">
+                        <span></span><span></span><span></span>
+                    </div>
+                </div>
+            </div>
+        `;
+
+        // Scroll to bottom
+        messagesContainer.scrollTop = messagesContainer.scrollHeight;
+
+        // Check if Direct Line is connected
+        if (!directLineState.isConnected) {
+            // Try to initialize Direct Line
+            if (!directLineState.isConnecting) {
+                await initializeDirectLine();
+            }
+
+            // If still not connected, show error
+            if (!directLineState.isConnected) {
+                const typingIndicator = document.getElementById('typing-indicator');
+                if (typingIndicator) {
+                    typingIndicator.remove();
+                }
+
+                messagesContainer.innerHTML += `
+                    <div class="chat-message bot">
+                        <div class="chat-bubble error-bubble">
+                            <i class="ms-Icon ms-Icon--ErrorBadge"></i>
+                            <strong>Unable to connect to agent</strong><br>
+                            Please ensure the Direct Line endpoint is configured for this project. Check the configuration record "Implementation Agent - Orchestrator Direct Line".
+                        </div>
+                    </div>
+                `;
+                messagesContainer.scrollTop = messagesContainer.scrollHeight;
+                return;
+            }
+        }
+
+        // Prepare message - include project GUID on first message
+        let messageToSend = message;
+        if (directLineState.isFirstMessage && state.selectedProjectId) {
+            messageToSend = `[Project: ${state.selectedProjectId}] ${message}`;
+            directLineState.isFirstMessage = false;
+        }
+
+        // Send message via Direct Line
+        const success = await sendDirectLineActivity({
+            type: 'message',
+            text: messageToSend
+        });
+
+        if (!success) {
+            const typingIndicator = document.getElementById('typing-indicator');
+            if (typingIndicator) {
+                typingIndicator.remove();
+            }
+
+            messagesContainer.innerHTML += `
+                <div class="chat-message bot">
+                    <div class="chat-bubble error-bubble">
+                        <i class="ms-Icon ms-Icon--ErrorBadge"></i>
+                        <strong>Failed to send message</strong><br>
+                        There was an error sending your message. Please try again.
+                    </div>
+                </div>
+            `;
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        }
+    };
+
+    // Clear chat and start new conversation
+    window.clearChat = async function() {
+        // Stop existing polling
+        stopMessagePolling();
+
+        // Reset state
+        directLineState.conversationId = null;
+        directLineState.token = null;
+        directLineState.watermark = null;
+        directLineState.isConnected = false;
+        directLineState.isFirstMessage = true;
+
+        // Clear chat messages and show welcome
+        const messagesContainer = document.getElementById('chat-messages');
+        messagesContainer.innerHTML = `
+            <div class="chat-welcome">
+                <img src="/WebResources/ft_/icons/agentskills.svg" alt="" class="welcome-icon">
+                <p>Hi! I'm your Implementation Agent assistant.</p>
+                <p class="welcome-sub">I can help you with project implementation tasks.</p>
+                <div class="building-notice">
+                    <i class="ms-Icon ms-Icon--Sync"></i>
+                    <span>Starting new conversation...</span>
+                </div>
+            </div>
+        `;
+
+        // Clear input
+        document.getElementById('chat-input').value = '';
+
+        // Reinitialize Direct Line connection
+        await initializeDirectLine();
+    };
+
+    // Reconnect to Direct Line (can be called when project changes)
+    window.reconnectDirectLine = async function() {
+        // Stop existing polling
+        stopMessagePolling();
+
+        // Reset state
+        directLineState.conversationId = null;
+        directLineState.token = null;
+        directLineState.watermark = null;
+        directLineState.isConnected = false;
+        directLineState.endpoint = null;
+        directLineState.isFirstMessage = true;
+
+        // Clear chat messages
+        const messagesContainer = document.getElementById('chat-messages');
+        messagesContainer.innerHTML = `
+            <div class="chat-welcome">
+                <img src="/WebResources/ft_/icons/agentskills.svg" alt="" class="welcome-icon">
+                <p>Hi! I'm your Implementation Agent assistant.</p>
+                <p class="welcome-sub">I can help you with project implementation tasks.</p>
+                <div class="building-notice">
+                    <i class="ms-Icon ms-Icon--Sync"></i>
+                    <span>Connecting to Implementation Agent...</span>
+                </div>
+            </div>
+        `;
+
+        // Reinitialize
+        await initializeDirectLine();
+    };
+
+    // ==========================================
+    // Import Modal Functions
+    // ==========================================
+
+    // Show Import Modal
+    // isNewProject: true for new project creation, false for existing project
+    window.showImportModal = async function(isNewProject = false) {
+        const modal = document.getElementById('import-modal');
+        modal.classList.add('open');
+        document.getElementById('overlay').classList.add('open');
+
+        // Reset to BPC tab
+        switchImportTab('bpc');
+
+        // Store context
+        importState.isNewProject = isNewProject;
+
+        // Update modal title and button based on context
+        const modalTitle = document.getElementById('import-modal-title');
+        const confirmBtn = document.getElementById('import-confirm-btn');
+        const projectDetailsSection = document.getElementById('project-details-section');
+
+        if (isNewProject) {
+            modalTitle.textContent = 'Add business process catalog and Project profile to the new project';
+            confirmBtn.textContent = 'Create';
+            // Show project details section and reset fields
+            projectDetailsSection.style.display = 'block';
+            document.getElementById('project-name').value = '';
+            document.getElementById('project-start').value = '';
+            document.getElementById('project-end').value = '';
+            document.getElementById('project-description').value = '';
+            // Add event listener to update button state on project name change
+            document.getElementById('project-name').oninput = updateImportCounts;
+        } else {
+            // Get current project name
+            const project = state.projects.find(p => p.ft_projectid === state.selectedProjectId);
+            const projectName = project ? project.ft_name : 'Project';
+            modalTitle.textContent = projectName;
+            confirmBtn.textContent = 'Save';
+            // Hide project details section for existing projects
+            projectDetailsSection.style.display = 'none';
+        }
+
+        // Reset state - Business Processes
+        importState.selectedBPs.clear();
+        importState.selectedProcesses.clear();
+        importState.selectedScenarios.clear();
+
+        // Reset state - Features
+        importState.selectedProducts.clear();
+        importState.selectedParentFeatures.clear();
+        importState.selectedFeatures.clear();
+
+        // Reset search inputs
+        document.getElementById('bp-search').value = '';
+        document.getElementById('process-search').value = '';
+        document.getElementById('scenario-search').value = '';
+        document.getElementById('product-search').value = '';
+        document.getElementById('parentfeature-search').value = '';
+        document.getElementById('feature-search').value = '';
+
+        // Load business processes and products in parallel
+        await Promise.all([
+            loadBusinessProcesses(),
+            loadProducts()
+        ]);
+
+        // Reset other columns initially
+        document.getElementById('process-list').innerHTML = '<div class="import-placeholder">Select Business Processes first</div>';
+        document.getElementById('scenario-list').innerHTML = '<div class="import-placeholder">Select Processes first</div>';
+        document.getElementById('parentfeature-list').innerHTML = '<div class="import-placeholder">Select Products first</div>';
+        document.getElementById('feature-list').innerHTML = '<div class="import-placeholder">Select Parent Features first</div>';
+
+        // For existing projects, load saved selections
+        if (!isNewProject && state.selectedProjectId) {
+            await loadExistingProjectSelections();
+        }
+
+        updateImportCounts();
+    };
+
+    // Load existing project selections from Dataverse
+    async function loadExistingProjectSelections() {
+        try {
+            const project = await Xrm.WebApi.retrieveRecord('ft_project', state.selectedProjectId,
+                '?$select=ft_businessprocesscatalog,ft_projectprofile');
+
+            // Parse and restore Business Process Catalog selections
+            if (project.ft_businessprocesscatalog) {
+                try {
+                    const bpCatalog = JSON.parse(project.ft_businessprocesscatalog);
+
+                    // Restore selected BPs
+                    if (bpCatalog.businessProcessIds && Array.isArray(bpCatalog.businessProcessIds)) {
+                        bpCatalog.businessProcessIds.forEach(id => importState.selectedBPs.add(id));
+                        // Update BP list UI
+                        importState.businessProcesses.forEach(bp => {
+                            const itemEl = document.querySelector(`.import-item[data-id="${bp.ft_businessprocessid}"][data-type="bp"]`);
+                            if (itemEl && importState.selectedBPs.has(bp.ft_businessprocessid)) {
+                                itemEl.classList.add('selected');
+                            }
+                        });
+                        // Load processes
+                        await loadProcesses();
+                    }
+
+                    // Restore selected Processes
+                    if (bpCatalog.processIds && Array.isArray(bpCatalog.processIds)) {
+                        bpCatalog.processIds.forEach(id => importState.selectedProcesses.add(id));
+                        // Update Process list UI
+                        importState.processes.forEach(p => {
+                            const itemEl = document.querySelector(`.import-item[data-id="${p.ft_processid}"][data-type="process"]`);
+                            if (itemEl && importState.selectedProcesses.has(p.ft_processid)) {
+                                itemEl.classList.add('selected');
+                            }
+                        });
+                        // Load scenarios
+                        await loadScenarios();
+                    }
+
+                    // Restore selected Scenarios
+                    if (bpCatalog.scenarioIds && Array.isArray(bpCatalog.scenarioIds)) {
+                        bpCatalog.scenarioIds.forEach(id => importState.selectedScenarios.add(id));
+                        // Update Scenario list UI
+                        importState.scenarios.forEach(s => {
+                            const itemEl = document.querySelector(`.import-item[data-id="${s.ft_scenarioid}"][data-type="scenario"]`);
+                            if (itemEl && importState.selectedScenarios.has(s.ft_scenarioid)) {
+                                itemEl.classList.add('selected');
+                            }
+                        });
+                    }
+                } catch (e) {
+                    console.warn('Could not parse business process catalog:', e);
+                }
+            }
+
+            // Parse and restore Project Profile selections (Features)
+            if (project.ft_projectprofile) {
+                try {
+                    const profile = JSON.parse(project.ft_projectprofile);
+
+                    // Restore selected Products
+                    if (profile.productIds && Array.isArray(profile.productIds)) {
+                        profile.productIds.forEach(id => importState.selectedProducts.add(id));
+                        // Update Product list UI
+                        importState.products.forEach(p => {
+                            const itemEl = document.querySelector(`.import-item[data-id="${CSS.escape(p.id)}"][data-type="product"]`);
+                            if (itemEl && importState.selectedProducts.has(p.id)) {
+                                itemEl.classList.add('selected');
+                            }
+                        });
+                        // Load parent features
+                        loadParentFeatures();
+                    }
+
+                    // Restore selected Parent Features
+                    if (profile.parentFeatureIds && Array.isArray(profile.parentFeatureIds)) {
+                        profile.parentFeatureIds.forEach(id => importState.selectedParentFeatures.add(id));
+                        // Update Parent Feature list UI
+                        importState.parentFeatures.forEach(pf => {
+                            const itemEl = document.querySelector(`.import-item[data-id="${CSS.escape(pf.id)}"][data-type="parentfeature"]`);
+                            if (itemEl && importState.selectedParentFeatures.has(pf.id)) {
+                                itemEl.classList.add('selected');
+                            }
+                        });
+                        // Load features
+                        loadFeatures();
+                    }
+
+                    // Restore selected Features
+                    if (profile.featureIds && Array.isArray(profile.featureIds)) {
+                        profile.featureIds.forEach(id => importState.selectedFeatures.add(id));
+                        // Update Feature list UI
+                        importState.features.forEach(f => {
+                            const itemEl = document.querySelector(`.import-item[data-id="${CSS.escape(f.id)}"][data-type="feature"]`);
+                            if (itemEl && importState.selectedFeatures.has(f.id)) {
+                                itemEl.classList.add('selected');
+                            }
+                        });
+                    }
+                } catch (e) {
+                    console.warn('Could not parse project profile:', e);
+                }
+            }
+        } catch (error) {
+            console.error('Error loading existing project selections:', error);
+        }
+    }
+
+    // Close Import Modal
+    window.closeImportModal = function() {
+        const modal = document.getElementById('import-modal');
+        modal.classList.remove('open');
+        document.getElementById('overlay').classList.remove('open');
+    };
+
+    // ==========================================
+    // Create Scenario Modal Functions
+    // ==========================================
+
+    // Show Create Scenario Modal
+    window.showCreateScenarioModal = function() {
+        const modal = document.getElementById('create-scenario-modal');
+        modal.classList.add('open');
+
+        // Reset form
+        document.getElementById('create-scenario-bp').value = '';
+        document.getElementById('create-scenario-process').value = '';
+        document.getElementById('create-scenario-process').disabled = true;
+        document.getElementById('create-scenario-name').value = '';
+        document.getElementById('create-scenario-description').value = '';
+        document.getElementById('create-scenario-btn').disabled = true;
+
+        // Populate BP dropdown with selected business processes
+        populateScenarioBPDropdown();
+    };
+
+    // Close Create Scenario Modal
+    window.closeCreateScenarioModal = function() {
+        const modal = document.getElementById('create-scenario-modal');
+        modal.classList.remove('open');
+    };
+
+    // Populate Business Process dropdown in Create Scenario modal
+    function populateScenarioBPDropdown() {
+        const bpDropdown = document.getElementById('create-scenario-bp');
+        bpDropdown.innerHTML = '<option value="">-- Select Business Process --</option>';
+
+        // Use directly selected BPs; fallback to all loaded BPs
+        const bpsToShow = importState.selectedBPs.size > 0
+            ? importState.businessProcesses.filter(bp => importState.selectedBPs.has(bp.ft_businessprocessid))
+            : importState.businessProcesses;
+
+        bpsToShow.forEach(bp => {
+            const option = document.createElement('option');
+            option.value = bp.ft_businessprocessid;
+            option.textContent = bp.ft_name;
+            bpDropdown.appendChild(option);
+        });
+
+        // Auto-select if only one BP
+        if (bpsToShow.length === 1) {
+            bpDropdown.value = bpsToShow[0].ft_businessprocessid;
+            onScenarioBPChange();
+        }
+    }
+
+    // Handle Business Process selection change in Create Scenario modal
+    window.onScenarioBPChange = async function() {
+        const bpDropdown = document.getElementById('create-scenario-bp');
+        const processDropdown = document.getElementById('create-scenario-process');
+        const selectedBPId = bpDropdown.value;
+
+        processDropdown.innerHTML = '<option value="">-- Select Process --</option>';
+        processDropdown.disabled = !selectedBPId;
+
+        if (!selectedBPId) {
+            updateCreateScenarioButtonState();
+            return;
+        }
+
+        // Get processes for the selected BP that are also selected in import
+        // If user selected specific processes, only show those; otherwise show all for the BP
+        let processesToShow = importState.selectedProcesses.size > 0
+            ? importState.processes.filter(p =>
+                p._ft_businessprocess_value === selectedBPId &&
+                importState.selectedProcesses.has(p.ft_processid))
+            : importState.processes.filter(p => p._ft_businessprocess_value === selectedBPId);
+
+        if (processesToShow.length === 0 && importState.selectedProcesses.size === 0) {
+            // Only fetch from Dataverse if no processes were selected (fallback mode)
+            try {
+                processesToShow = await retrieveMultiple(
+                    ENTITIES.PROCESS,
+                    `?$filter=_ft_businessprocess_value eq ${selectedBPId}&$select=ft_processid,ft_name&$orderby=ft_name`
+                );
+            } catch (error) {
+                console.error('Error loading processes for scenario creation:', error);
+                processesToShow = [];
+            }
+        }
+
+        processesToShow.forEach(p => {
+            const option = document.createElement('option');
+            option.value = p.ft_processid;
+            option.textContent = p.ft_name;
+            processDropdown.appendChild(option);
+        });
+
+        // Auto-select if only one process
+        if (processesToShow.length === 1) {
+            processDropdown.value = processesToShow[0].ft_processid;
+        }
+
+        updateCreateScenarioButtonState();
+    };
+
+    // Update Create Scenario button state (enable/disable)
+    window.updateCreateScenarioButtonState = function() {
+        const processId = document.getElementById('create-scenario-process').value;
+        const name = document.getElementById('create-scenario-name').value.trim();
+        const createBtn = document.getElementById('create-scenario-btn');
+
+        createBtn.disabled = !processId || !name;
+    };
+
+    // Confirm and create the scenario
+    window.confirmCreateScenario = async function() {
+        const processId = document.getElementById('create-scenario-process').value;
+        const name = document.getElementById('create-scenario-name').value.trim();
+        const description = document.getElementById('create-scenario-description').value.trim();
+
+        if (!processId || !name) {
+            showToast('Validation Error', 'Please fill in all required fields.', 'warning');
+            return;
+        }
+
+        const createBtn = document.getElementById('create-scenario-btn');
+        createBtn.disabled = true;
+        createBtn.textContent = 'Creating...';
+
+        try {
+            // Create scenario record via Xrm.WebApi
+            const scenarioData = {
+                ft_name: name,
+                'ft_process@odata.bind': `/ft_processes(${processId})`
+            };
+
+            if (description) {
+                scenarioData.ft_description = description;
+            }
+
+            const result = await Xrm.WebApi.createRecord(ENTITIES.SCENARIO, scenarioData);
+            const newScenarioId = result.id.replace('{', '').replace('}', '').toLowerCase();
+
+            console.log('Created new scenario:', newScenarioId);
+
+            // Close the modal
+            closeCreateScenarioModal();
+
+            // Show success toast
+            showToast('Scenario Created', `"${name}" has been created successfully.`, 'success');
+
+            // Refresh scenarios list
+            await loadScenarios();
+
+            // Auto-select the new scenario
+            importState.selectedScenarios.add(newScenarioId);
+
+            // Update the scenario item UI to show it as selected
+            const newItem = document.querySelector(`.import-item[data-id="${newScenarioId}"][data-type="scenario"]`);
+            if (newItem) {
+                newItem.classList.add('selected');
+            }
+
+            // Update counts
+            updateImportCounts();
+
+        } catch (error) {
+            console.error('Error creating scenario:', error);
+            showToast('Error', 'Failed to create scenario: ' + (error.message || 'Unknown error'), 'error');
+        } finally {
+            createBtn.disabled = false;
+            createBtn.textContent = 'Create';
+        }
+    };
+
+    // Switch between BPC and Features tabs in import modal
+    window.switchImportTab = function(tabId) {
+        document.querySelectorAll('.import-tab').forEach(tab => {
+            tab.classList.toggle('active', tab.dataset.tab === tabId);
+        });
+        document.querySelectorAll('.import-tab-pane').forEach(pane => {
+            pane.classList.toggle('active', pane.id === `import-tab-${tabId}`);
+        });
+    };
+
+    // Load Business Processes
+    async function loadBusinessProcesses() {
+        const listContainer = document.getElementById('bp-list');
+        listContainer.innerHTML = '<div class="import-loading">Loading...</div>';
+
+        try {
+            importState.businessProcesses = await retrieveMultiple(
+                ENTITIES.BUSINESS_PROCESS,
+                "?$select=ft_businessprocessid,ft_name,ft_description&$orderby=ft_name"
+            );
+
+            renderImportList('bp', importState.businessProcesses, 'ft_businessprocessid', 'ft_name', 'ft_description');
+        } catch (error) {
+            console.error('Error loading business processes:', error);
+            listContainer.innerHTML = '<div class="import-placeholder">Error loading data</div>';
+        }
+    }
+
+    // Load Processes for selected Business Processes
+    async function loadProcesses() {
+        const listContainer = document.getElementById('process-list');
+
+        if (importState.selectedBPs.size === 0) {
+            listContainer.innerHTML = '<div class="import-placeholder">Select Business Processes first</div>';
+            importState.processes = [];
+            importState.selectedProcesses.clear();
+            document.getElementById('scenario-list').innerHTML = '<div class="import-placeholder">Select Processes first</div>';
+            importState.scenarios = [];
+            importState.selectedScenarios.clear();
+            updateImportCounts();
+            return;
+        }
+
+        listContainer.innerHTML = '<div class="import-loading">Loading...</div>';
+
+        try {
+            const bpIds = Array.from(importState.selectedBPs);
+            const filter = '(' + bpIds.map(id => `_ft_businessprocess_value eq ${id}`).join(' or ') + ')';
+
+            importState.processes = await retrieveMultiple(
+                ENTITIES.PROCESS,
+                `?$filter=${filter}&$select=ft_processid,ft_name,ft_description,_ft_businessprocess_value&$orderby=ft_name`
+            );
+
+            // Get business process names for display
+            const bpNameMap = {};
+            importState.businessProcesses.forEach(bp => {
+                bpNameMap[bp.ft_businessprocessid] = bp.ft_name;
+            });
+
+            renderImportList('process', importState.processes, 'ft_processid', 'ft_name', 'ft_description', '_ft_businessprocess_value', bpNameMap);
+
+            // Clear selected processes that are no longer in the filtered list
+            const validProcessIds = new Set(importState.processes.map(p => p.ft_processid));
+            importState.selectedProcesses.forEach(id => {
+                if (!validProcessIds.has(id)) {
+                    importState.selectedProcesses.delete(id);
+                }
+            });
+
+            // Reload scenarios if processes are still selected
+            if (importState.selectedProcesses.size > 0) {
+                await loadScenarios();
+            } else {
+                document.getElementById('scenario-list').innerHTML = '<div class="import-placeholder">Select Processes first</div>';
+                importState.scenarios = [];
+                importState.selectedScenarios.clear();
+            }
+
+            updateImportCounts();
+        } catch (error) {
+            console.error('Error loading processes:', error);
+            listContainer.innerHTML = '<div class="import-placeholder">Error loading data</div>';
+        }
+    }
+
+    // Load Scenarios for selected Processes
+    async function loadScenarios() {
+        const listContainer = document.getElementById('scenario-list');
+
+        if (importState.selectedProcesses.size === 0) {
+            listContainer.innerHTML = '<div class="import-placeholder">Select Processes first</div>';
+            importState.scenarios = [];
+            importState.selectedScenarios.clear();
+            updateImportCounts();
+            return;
+        }
+
+        listContainer.innerHTML = '<div class="import-loading">Loading...</div>';
+
+        try {
+            const processIds = Array.from(importState.selectedProcesses);
+            const filter = '(' + processIds.map(id => `_ft_process_value eq ${id}`).join(' or ') + ')';
+
+            importState.scenarios = await retrieveMultiple(
+                ENTITIES.SCENARIO,
+                `?$filter=${filter}&$select=ft_scenarioid,ft_name,ft_description,_ft_process_value&$orderby=ft_name`
+            );
+
+            // Get process names for display
+            const processNameMap = {};
+            importState.processes.forEach(p => {
+                processNameMap[p.ft_processid] = p.ft_name;
+            });
+
+            renderImportList('scenario', importState.scenarios, 'ft_scenarioid', 'ft_name', 'ft_description', '_ft_process_value', processNameMap);
+
+            // Clear selected scenarios that are no longer in the filtered list
+            const validScenarioIds = new Set(importState.scenarios.map(s => s.ft_scenarioid));
+            importState.selectedScenarios.forEach(id => {
+                if (!validScenarioIds.has(id)) {
+                    importState.selectedScenarios.delete(id);
+                }
+            });
+
+            updateImportCounts();
+        } catch (error) {
+            console.error('Error loading scenarios:', error);
+            listContainer.innerHTML = '<div class="import-placeholder">Error loading data</div>';
+        }
+    }
+
+    // ==========================================
+    // Feature Selection Functions
+    // ==========================================
+
+    // Load Products from FEATURE_HIERARCHY
+    async function loadProducts() {
+        const listContainer = document.getElementById('product-list');
+        listContainer.innerHTML = '<div class="import-loading">Loading...</div>';
+
+        try {
+            // Check if FEATURE_HIERARCHY is available
+            if (typeof FEATURE_HIERARCHY === 'undefined') {
+                listContainer.innerHTML = '<div class="import-placeholder">Feature data not available</div>';
+                return;
+            }
+
+            // Get product names from hierarchy
+            importState.products = Object.keys(FEATURE_HIERARCHY).sort().map(name => ({
+                id: name,
+                name: name
+            }));
+
+            renderFeatureList('product', importState.products);
+        } catch (error) {
+            console.error('Error loading products:', error);
+            listContainer.innerHTML = '<div class="import-placeholder">Error loading data</div>';
+        }
+    }
+
+    // Load Parent Features for selected Products
+    function loadParentFeatures() {
+        const listContainer = document.getElementById('parentfeature-list');
+
+        if (importState.selectedProducts.size === 0) {
+            listContainer.innerHTML = '<div class="import-placeholder">Select Products first</div>';
+            importState.parentFeatures = [];
+            importState.selectedParentFeatures.clear();
+            document.getElementById('feature-list').innerHTML = '<div class="import-placeholder">Select Parent Features first</div>';
+            importState.features = [];
+            importState.selectedFeatures.clear();
+            updateImportCounts();
+            return;
+        }
+
+        // Gather all parent features from selected products
+        const parentFeatureSet = new Map();
+        importState.selectedProducts.forEach(productName => {
+            if (FEATURE_HIERARCHY[productName]) {
+                Object.keys(FEATURE_HIERARCHY[productName]).forEach(pfName => {
+                    // Use productName + pfName as unique key
+                    const key = `${productName}|||${pfName}`;
+                    parentFeatureSet.set(key, {
+                        id: key,
+                        name: pfName,
+                        productName: productName
+                    });
+                });
+            }
+        });
+
+        importState.parentFeatures = Array.from(parentFeatureSet.values()).sort((a, b) => {
+            // Sort by product name first, then by parent feature name
+            if (a.productName !== b.productName) {
+                return a.productName.localeCompare(b.productName);
+            }
+            return a.name.localeCompare(b.name);
+        });
+
+        renderFeatureList('parentfeature', importState.parentFeatures);
+
+        // Clear selected parent features that are no longer valid
+        const validPfIds = new Set(importState.parentFeatures.map(pf => pf.id));
+        importState.selectedParentFeatures.forEach(id => {
+            if (!validPfIds.has(id)) {
+                importState.selectedParentFeatures.delete(id);
+            }
+        });
+
+        // Reload features if parent features are still selected
+        if (importState.selectedParentFeatures.size > 0) {
+            loadFeatures();
+        } else {
+            document.getElementById('feature-list').innerHTML = '<div class="import-placeholder">Select Parent Features first</div>';
+            importState.features = [];
+            importState.selectedFeatures.clear();
+        }
+
+        updateImportCounts();
+    }
+
+    // Load Features for selected Parent Features
+    function loadFeatures() {
+        const listContainer = document.getElementById('feature-list');
+
+        if (importState.selectedParentFeatures.size === 0) {
+            listContainer.innerHTML = '<div class="import-placeholder">Select Parent Features first</div>';
+            importState.features = [];
+            importState.selectedFeatures.clear();
+            updateImportCounts();
+            return;
+        }
+
+        // Gather all features from selected parent features
+        const featureList = [];
+        importState.selectedParentFeatures.forEach(pfKey => {
+            const [productName, pfName] = pfKey.split('|||');
+            if (FEATURE_HIERARCHY[productName] && FEATURE_HIERARCHY[productName][pfName]) {
+                const features = FEATURE_HIERARCHY[productName][pfName];
+                features.forEach(f => {
+                    // f is [id, name]
+                    featureList.push({
+                        id: f[0],
+                        name: f[1],
+                        parentFeatureName: pfName,
+                        productName: productName
+                    });
+                });
+            }
+        });
+
+        importState.features = featureList.sort((a, b) => a.name.localeCompare(b.name));
+
+        renderFeatureList('feature', importState.features);
+
+        // Clear selected features that are no longer valid
+        const validFeatureIds = new Set(importState.features.map(f => f.id));
+        importState.selectedFeatures.forEach(id => {
+            if (!validFeatureIds.has(id)) {
+                importState.selectedFeatures.delete(id);
+            }
+        });
+
+        updateImportCounts();
+    }
+
+    // Render Feature List (Products, Parent Features, Features)
+    function renderFeatureList(type, items) {
+        const listContainer = document.getElementById(`${type}-list`);
+        const selectedSet = type === 'product' ? importState.selectedProducts :
+                           type === 'parentfeature' ? importState.selectedParentFeatures :
+                           importState.selectedFeatures;
+
+        if (items.length === 0) {
+            listContainer.innerHTML = '<div class="import-placeholder">No items found</div>';
+            return;
+        }
+
+        let html = '';
+        items.forEach(item => {
+            const isSelected = selectedSet.has(item.id);
+            const parentInfo = item.productName ? item.productName : null;
+
+            html += `
+                <div class="import-item ${isSelected ? 'selected' : ''}"
+                     data-id="${escapeAttr(item.id)}"
+                     data-name="${escapeAttr(item.name)}"
+                     data-type="${type}"
+                     onclick="toggleFeatureItem('${type}', '${escapeAttr(item.id)}')">
+                    <div class="import-checkbox">
+                        <i class="ms-Icon ms-Icon--CheckMark"></i>
+                    </div>
+                    <div class="import-item-content">
+                        <div class="import-item-name">${escapeHtml(item.name)}</div>
+                        ${parentInfo && type !== 'product' ? `<div class="import-item-parent">${escapeHtml(parentInfo)}</div>` : ''}
+                    </div>
+                </div>
+            `;
+        });
+
+        listContainer.innerHTML = html;
+    }
+
+    // Toggle Feature Item Selection
+    window.toggleFeatureItem = function(type, id) {
+        let selectedSet;
+
+        if (type === 'product') {
+            selectedSet = importState.selectedProducts;
+        } else if (type === 'parentfeature') {
+            selectedSet = importState.selectedParentFeatures;
+        } else {
+            selectedSet = importState.selectedFeatures;
+        }
+
+        // Toggle selection
+        if (selectedSet.has(id)) {
+            selectedSet.delete(id);
+        } else {
+            selectedSet.add(id);
+        }
+
+        // Update UI
+        const itemElement = document.querySelector(`.import-item[data-id="${CSS.escape(id)}"][data-type="${type}"]`);
+        if (itemElement) {
+            itemElement.classList.toggle('selected', selectedSet.has(id));
+        }
+
+        // Cascade updates
+        if (type === 'product') {
+            loadParentFeatures();
+        } else if (type === 'parentfeature') {
+            loadFeatures();
+        }
+
+        updateImportCounts();
+    };
+
+    // Render Import List
+    function renderImportList(type, items, idField, nameField, descField, parentField, parentNameMap) {
+        const listContainer = document.getElementById(`${type}-list`);
+        const selectedSet = type === 'bp' ? importState.selectedBPs :
+                           type === 'process' ? importState.selectedProcesses :
+                           importState.selectedScenarios;
+
+        if (items.length === 0) {
+            listContainer.innerHTML = '<div class="import-placeholder">No items found</div>';
+            return;
+        }
+
+        let html = '';
+        items.forEach(item => {
+            const isSelected = selectedSet.has(item[idField]);
+            const parentName = parentField && parentNameMap ? parentNameMap[item[parentField]] : null;
+
+            html += `
+                <div class="import-item ${isSelected ? 'selected' : ''}"
+                     data-id="${item[idField]}"
+                     data-name="${escapeAttr(item[nameField])}"
+                     data-type="${type}"
+                     onclick="toggleImportItem('${type}', '${item[idField]}')">
+                    <div class="import-checkbox">
+                        <i class="ms-Icon ms-Icon--CheckMark"></i>
+                    </div>
+                    <div class="import-item-content">
+                        <div class="import-item-name">${escapeHtml(item[nameField])}</div>
+                        ${item[descField] ? `<div class="import-item-desc">${escapeHtml(item[descField])}</div>` : ''}
+                        ${parentName ? `<div class="import-item-parent">${escapeHtml(parentName)}</div>` : ''}
+                    </div>
+                </div>
+            `;
+        });
+
+        listContainer.innerHTML = html;
+    }
+
+    // Toggle Import Item Selection
+    window.toggleImportItem = async function(type, id) {
+        let selectedSet, items, idField;
+
+        if (type === 'bp') {
+            selectedSet = importState.selectedBPs;
+            items = importState.businessProcesses;
+            idField = 'ft_businessprocessid';
+        } else if (type === 'process') {
+            selectedSet = importState.selectedProcesses;
+            items = importState.processes;
+            idField = 'ft_processid';
+        } else {
+            selectedSet = importState.selectedScenarios;
+            items = importState.scenarios;
+            idField = 'ft_scenarioid';
+        }
+
+        // Toggle selection
+        if (selectedSet.has(id)) {
+            selectedSet.delete(id);
+        } else {
+            selectedSet.add(id);
+        }
+
+        // Update UI
+        const itemElement = document.querySelector(`.import-item[data-id="${id}"][data-type="${type}"]`);
+        if (itemElement) {
+            itemElement.classList.toggle('selected', selectedSet.has(id));
+        }
+
+        // Cascade updates
+        if (type === 'bp') {
+            await loadProcesses();
+        } else if (type === 'process') {
+            await loadScenarios();
+        }
+
+        updateImportCounts();
+    };
+
+    // Filter Import List by Search
+    window.filterImportList = function(type) {
+        const searchInput = document.getElementById(`${type}-search`);
+        const searchTerm = searchInput.value.toLowerCase().trim();
+        const listContainer = document.getElementById(`${type}-list`);
+        const items = listContainer.querySelectorAll('.import-item');
+
+        items.forEach(item => {
+            const name = item.getAttribute('data-name').toLowerCase();
+            const matches = name.includes(searchTerm);
+            item.classList.toggle('hidden', !matches);
+        });
+    };
+
+    // Update Import Counts
+    function updateImportCounts() {
+        // Business Process counts
+        document.getElementById('bp-count').textContent = `${importState.selectedBPs.size} selected`;
+        document.getElementById('process-count').textContent = `${importState.selectedProcesses.size} selected`;
+        document.getElementById('scenario-count').textContent = `${importState.selectedScenarios.size} selected`;
+
+        // Feature counts
+        document.getElementById('product-count').textContent = `${importState.selectedProducts.size} selected`;
+        document.getElementById('parentfeature-count').textContent = `${importState.selectedParentFeatures.size} selected`;
+        document.getElementById('feature-count').textContent = `${importState.selectedFeatures.size} selected`;
+
+        // Summary counts
+        document.getElementById('summary-bp').textContent = importState.selectedBPs.size;
+        document.getElementById('summary-process').textContent = importState.selectedProcesses.size;
+        document.getElementById('summary-scenario').textContent = importState.selectedScenarios.size;
+        document.getElementById('summary-feature').textContent = importState.selectedFeatures.size;
+
+        // Enable/disable import button
+        const importBtn = document.getElementById('import-confirm-btn');
+        let canSubmit = importState.selectedScenarios.size > 0 || importState.selectedFeatures.size > 0;
+
+        // For new projects, also require project name
+        if (importState.isNewProject) {
+            const projectNameInput = document.getElementById('project-name');
+            if (projectNameInput) {
+                const hasProjectName = projectNameInput.value.trim().length > 0;
+                canSubmit = canSubmit || hasProjectName; // Allow Create if either has selections OR has project name
+            }
+        }
+
+        importBtn.disabled = !canSubmit;
+    }
+
+    // Confirm Import / Save / Create
+    window.confirmImport = async function() {
+        // For new projects, validate project name
+        if (importState.isNewProject) {
+            const projectName = document.getElementById('project-name').value.trim();
+            if (!projectName) {
+                showToast('Required Field', 'Please enter a project name.', 'warning');
+                document.getElementById('project-name').focus();
+                return;
+            }
+        }
+
+        // Build Business Process Catalog JSON
+        const businessProcessCatalog = JSON.stringify({
+            businessProcessIds: Array.from(importState.selectedBPs),
+            processIds: Array.from(importState.selectedProcesses),
+            scenarioIds: Array.from(importState.selectedScenarios)
+        });
+
+        // Build Project Profile JSON (Features)
+        const projectProfile = JSON.stringify({
+            productIds: Array.from(importState.selectedProducts),
+            parentFeatureIds: Array.from(importState.selectedParentFeatures),
+            featureIds: Array.from(importState.selectedFeatures)
+        });
+
+        try {
+            if (importState.isNewProject) {
+                // Create new project
+                const projectName = document.getElementById('project-name').value.trim();
+                const projectStart = document.getElementById('project-start').value;
+                const projectEnd = document.getElementById('project-end').value;
+                const projectDescription = document.getElementById('project-description').value.trim();
+
+                const projectData = {
+                    ft_name: projectName,
+                    ft_projectphase: 100000100, // Discovery
+                    ft_businessprocesscatalog: businessProcessCatalog,
+                    ft_projectprofile: projectProfile
+                };
+
+                if (projectStart) projectData.ft_start = projectStart;
+                if (projectEnd) projectData.ft_end = projectEnd;
+                if (projectDescription) projectData.ft_description = projectDescription;
+
+                const result = await Xrm.WebApi.createRecord('ft_project', projectData);
+                console.log('Created new project:', result.id);
+
+                // Reload projects and select the new one
+                await loadProjects();
+                state.selectedProjectId = result.id;
+
+                // Update dropdown selection
+                const dropdown = document.getElementById('projectDropdown');
+                dropdown.value = result.id;
+
+                // Load dashboard data for the new project
+                await loadDashboardData();
+
+                // Close the modal
+                closeImportModal();
+
+                // Show success message
+                showToast('Project Created', `"${projectName}" has been created successfully.`, 'success');
+
+            } else {
+                // Update existing project
+                const updateData = {
+                    ft_businessprocesscatalog: businessProcessCatalog,
+                    ft_projectprofile: projectProfile
+                };
+
+                await Xrm.WebApi.updateRecord('ft_project', state.selectedProjectId, updateData);
+                console.log('Updated project:', state.selectedProjectId);
+
+                // Close the modal
+                closeImportModal();
+
+                // Show success message
+                const project = state.projects.find(p => p.ft_projectid === state.selectedProjectId);
+                showToast('Project Saved', `"${project ? project.ft_name : 'Project'}" has been saved successfully.`, 'success');
+            }
+
+        } catch (error) {
+            console.error('Error saving project:', error);
+            showToast('Error', 'Failed to save project: ' + (error.message || 'Unknown error'), 'error', 8000);
+        }
+    };
+
+    // ==========================================
+    // SUBMIT TASKS MODAL
+    // ==========================================
+
+    // State for selected new tasks
+    let submitTasksState = {
+        newTasks: [],
+        selectedTaskIds: new Set()
+    };
+
+    // Show Submit Tasks Modal
+    window.showSubmitTasksModal = async function() {
+        const modal = document.getElementById('submit-tasks-modal');
+        modal.classList.add('open');
+        document.getElementById('overlay').classList.add('open');
+
+        // Reset state
+        submitTasksState.selectedTaskIds.clear();
+
+        // Reset select all checkbox
+        document.getElementById('submit-tasks-select-all').classList.remove('selected');
+
+        // Load new tasks
+        await loadNewTasks();
+
+        updateSubmitTasksCounts();
+    };
+
+    // Close Submit Tasks Modal
+    window.closeSubmitTasksModal = function() {
+        const modal = document.getElementById('submit-tasks-modal');
+        modal.classList.remove('open');
+        document.getElementById('overlay').classList.remove('open');
+    };
+
+    // Load tasks with status "New"
+    async function loadNewTasks() {
+        const listContainer = document.getElementById('submit-tasks-list');
+        listContainer.innerHTML = '<div class="submit-tasks-loading">Loading tasks...</div>';
+
+        try {
+            // Filter tasks with status NEW (100000100) from state.tasks
+            submitTasksState.newTasks = state.tasks.filter(t => t.ft_taskstatus === TASK_STATUS.NEW);
+
+            if (submitTasksState.newTasks.length === 0) {
+                listContainer.innerHTML = '<div class="submit-tasks-empty">No tasks with status "New" found</div>';
+                return;
+            }
+
+            // Render the tasks
+            renderNewTasksList();
+        } catch (error) {
+            console.error('Error loading new tasks:', error);
+            listContainer.innerHTML = '<div class="submit-tasks-empty">Error loading tasks</div>';
+        }
+    }
+
+    // Render the list of new tasks
+    function renderNewTasksList() {
+        const listContainer = document.getElementById('submit-tasks-list');
+
+        if (submitTasksState.newTasks.length === 0) {
+            listContainer.innerHTML = '<div class="submit-tasks-empty">No tasks with status "New" found</div>';
+            return;
+        }
+
+        let html = '';
+        submitTasksState.newTasks.forEach(task => {
+            const isSelected = submitTasksState.selectedTaskIds.has(task.ft_taskid);
+            const deliverable = state.deliverables.find(d => d.ft_deliverableid === task._ft_deliverable_value);
+            const deliverableName = deliverable ? deliverable.ft_name : 'Unknown';
+            const description = task.ft_description || '';
+
+            html += `
+                <div class="submit-tasks-item ${isSelected ? 'selected' : ''} ${description ? 'has-tooltip' : ''}"
+                     data-id="${escapeAttr(task.ft_taskid)}"
+                     data-tooltip="${escapeAttr(description)}"
+                     onclick="toggleNewTaskItem('${escapeAttr(task.ft_taskid)}')">
+                    <div class="submit-tasks-checkbox"><i class="ms-Icon ms-Icon--CheckMark"></i></div>
+                    <div class="submit-tasks-item-content">
+                        <div class="submit-tasks-item-name">${escapeHtml(task.ft_name)}</div>
+                        <div class="submit-tasks-item-meta">
+                            <span class="submit-tasks-item-deliverable">
+                                <i class="ms-Icon ms-Icon--TaskList"></i>
+                                ${escapeHtml(deliverableName)}
+                            </span>
+                            ${task.ft_start ? `<span>Start: ${formatDate(new Date(task.ft_start))}</span>` : ''}
+                        </div>
+                    </div>
+                </div>
+            `;
+        });
+
+        listContainer.innerHTML = html;
+    }
+
+    // Toggle selection of a single task
+    window.toggleNewTaskItem = function(taskId) {
+        if (submitTasksState.selectedTaskIds.has(taskId)) {
+            submitTasksState.selectedTaskIds.delete(taskId);
+        } else {
+            submitTasksState.selectedTaskIds.add(taskId);
+        }
+
+        // Update UI
+        const item = document.querySelector(`.submit-tasks-item[data-id="${taskId}"]`);
+        if (item) {
+            item.classList.toggle('selected', submitTasksState.selectedTaskIds.has(taskId));
+        }
+
+        // Update select all checkbox
+        updateSelectAllCheckbox();
+        updateSubmitTasksCounts();
+    };
+
+    // Toggle select all
+    window.toggleSelectAllNewTasks = function() {
+        const selectAllEl = document.getElementById('submit-tasks-select-all');
+        const isAllSelected = submitTasksState.selectedTaskIds.size === submitTasksState.newTasks.length && submitTasksState.newTasks.length > 0;
+
+        if (isAllSelected) {
+            // Deselect all
+            submitTasksState.selectedTaskIds.clear();
+        } else {
+            // Select all
+            submitTasksState.newTasks.forEach(task => {
+                submitTasksState.selectedTaskIds.add(task.ft_taskid);
+            });
+        }
+
+        // Update UI
+        renderNewTasksList();
+        updateSelectAllCheckbox();
+        updateSubmitTasksCounts();
+    };
+
+    // Update select all checkbox state
+    function updateSelectAllCheckbox() {
+        const selectAllEl = document.getElementById('submit-tasks-select-all');
+        const isAllSelected = submitTasksState.selectedTaskIds.size === submitTasksState.newTasks.length && submitTasksState.newTasks.length > 0;
+        selectAllEl.classList.toggle('selected', isAllSelected);
+    }
+
+    // Update counts and button state
+    function updateSubmitTasksCounts() {
+        const count = submitTasksState.selectedTaskIds.size;
+        document.getElementById('submit-tasks-selected-count').textContent = count;
+
+        const confirmBtn = document.getElementById('submit-tasks-confirm-btn');
+        confirmBtn.disabled = count === 0;
+    }
+
+    // Confirm and submit selected tasks
+    window.confirmSubmitTasks = async function() {
+        const selectedIds = Array.from(submitTasksState.selectedTaskIds);
+
+        if (selectedIds.length === 0) {
+            showToast('No Selection', 'Please select at least one task to submit.', 'warning');
+            return;
+        }
+
+        // Check if project is selected
+        if (!state.selectedProjectId) {
+            showToast('No Project Selected', 'Please select a project first.', 'warning');
+            return;
+        }
+
+        const confirmBtn = document.getElementById('submit-tasks-confirm-btn');
+        confirmBtn.disabled = true;
+        confirmBtn.textContent = 'Submitting...';
+
+        try {
+            // Step 1: Update each selected task's status to "Submitted"
+            const updatePromises = selectedIds.map(taskId => {
+                return Xrm.WebApi.updateRecord(ENTITIES.TASK, taskId, {
+                    ft_taskstatus: TASK_STATUS.SUBMITTED
+                });
+            });
+
+            await Promise.all(updatePromises);
+
+            // Step 2: Get task names for context
+            const selectedTasks = submitTasksState.newTasks.filter(t => selectedIds.includes(t.ft_taskid));
+            const taskInfo = selectedTasks.map(t => ({
+                id: t.ft_taskid,
+                name: t.ft_name
+            }));
+
+            // Step 3: Create Agent Conversation with task GUIDs as context
+            const context = JSON.stringify({
+                type: 'SubmitTasks',
+                tasks: taskInfo
+            });
+
+            const conversationData = {
+                ft_name: `Submit Tasks (${selectedIds.length} tasks)`,
+                ft_conversationstatus: CONVERSATION_STATUS.NEW,
+                ft_context: context,
+                ft_targetagent: '100000100', // Orchestrator
+                'ft_project@odata.bind': `/ft_projects(${state.selectedProjectId})`
+            };
+
+            const createdConversation = await Xrm.WebApi.createRecord(ENTITIES.AGENT_CONVERSATION, conversationData);
+            const conversationId = createdConversation.id;
+            console.log('Created Agent Conversation for Submit Tasks:', conversationId);
+
+            // Update the conversation name to include GUID
+            await Xrm.WebApi.updateRecord(ENTITIES.AGENT_CONVERSATION, conversationId, {
+                ft_name: `Submit Tasks: ${conversationId}`
+            });
+
+            // Step 4: Initialize Direct Line if not connected
+            if (!directLineState.isConnected) {
+                if (!directLineState.isConnecting) {
+                    await initializeDirectLine();
+                }
+                // Wait for connection
+                let waitCount = 0;
+                while (!directLineState.isConnected && waitCount < 20) {
+                    await new Promise(resolve => setTimeout(resolve, 500));
+                    waitCount++;
+                }
+                if (!directLineState.isConnected) {
+                    throw new Error('Failed to connect to Direct Line');
+                }
+            }
+
+            // Step 5: Send message via Direct Line
+            const taskNames = selectedTasks.map(t => t.ft_name).join(', ');
+            const message = `Submit Tasks: ${conversationId}, Tasks: ${taskNames}`;
+            const sent = await sendDirectLineActivity({
+                type: 'message',
+                text: message,
+                value: {
+                    action: 'submitTasks',
+                    agentConversationId: conversationId,
+                    taskIds: selectedIds,
+                    taskInfo: taskInfo,
+                    projectId: state.selectedProjectId
+                }
+            });
+
+            if (!sent) {
+                console.warn('Failed to send message via Direct Line, but tasks are submitted');
+            } else {
+                console.log('Sent Direct Line message for Submit Tasks:', conversationId);
+            }
+
+            // Close modal
+            closeSubmitTasksModal();
+
+            // Show success message
+            showToast('Tasks Submitted', `${selectedIds.length} task(s) have been submitted. Agent Conversation created.`, 'success');
+
+            // Refresh tasks data
+            await loadTasks();
+
+        } catch (error) {
+            console.error('Error submitting tasks:', error);
+            showToast('Error', 'Failed to submit tasks: ' + (error.message || 'Unknown error'), 'error', 8000);
+        } finally {
+            confirmBtn.textContent = 'Submit Selected';
+            confirmBtn.disabled = submitTasksState.selectedTaskIds.size === 0;
+        }
+    };
+
+    // ==========================================
+    // PROCESS DELIVERABLES MODAL
+    // ==========================================
+
+    // State for process deliverables modal
+    let processDeliverablesState = {
+        allDeliverables: [],
+        selectedDeliverableIds: new Set(),
+        batchConversationId: null,
+        batchPollInterval: null
+    };
+
+    // Show Process Deliverables Modal
+    window.showProcessDeliverablesModal = async function() {
+        const modal = document.getElementById('process-deliverables-modal');
+        modal.classList.add('open');
+        document.getElementById('overlay').classList.add('open');
+
+        // Reset state
+        processDeliverablesState.selectedDeliverableIds.clear();
+
+        // Reset select all checkbox
+        document.getElementById('process-deliverables-select-all').classList.remove('selected');
+
+        // Load deliverables with task counts
+        await loadDeliverablesForProcessing();
+
+        updateProcessDeliverablesCounts();
+    };
+
+    // Close Process Deliverables Modal
+    window.closeProcessDeliverablesModal = function() {
+        const modal = document.getElementById('process-deliverables-modal');
+        modal.classList.remove('open');
+        document.getElementById('overlay').classList.remove('open');
+    };
+
+    // Load deliverables for processing
+    async function loadDeliverablesForProcessing() {
+        const listContainer = document.getElementById('process-deliverables-list');
+        listContainer.innerHTML = '<div class="process-deliverables-loading">Loading deliverables...</div>';
+
+        try {
+            // Use deliverables from state
+            processDeliverablesState.allDeliverables = state.deliverables.map(d => {
+                // Count tasks for this deliverable
+                const taskCount = state.tasks.filter(t => t._ft_deliverable_value === d.ft_deliverableid).length +
+                                  state.validationTasks.filter(vt => vt._ft_deliverable_value === d.ft_deliverableid).length;
+
+                // Get tasks for this deliverable
+                const tasks = state.tasks.filter(t => t._ft_deliverable_value === d.ft_deliverableid);
+
+                return {
+                    ...d,
+                    taskCount,
+                    tasks
+                };
+            });
+
+            if (processDeliverablesState.allDeliverables.length === 0) {
+                listContainer.innerHTML = '<div class="submit-tasks-empty">No deliverables found</div>';
+                return;
+            }
+
+            // Render the deliverables
+            renderProcessDeliverablesList();
+        } catch (error) {
+            console.error('Error loading deliverables:', error);
+            listContainer.innerHTML = '<div class="submit-tasks-empty">Error loading deliverables</div>';
+        }
+    }
+
+    // Render the list of deliverables for processing
+    function renderProcessDeliverablesList() {
+        const listContainer = document.getElementById('process-deliverables-list');
+
+        if (processDeliverablesState.allDeliverables.length === 0) {
+            listContainer.innerHTML = '<div class="submit-tasks-empty">No deliverables found</div>';
+            return;
+        }
+
+        let html = '';
+        processDeliverablesState.allDeliverables.forEach(deliverable => {
+            const isSelected = processDeliverablesState.selectedDeliverableIds.has(deliverable.ft_deliverableid);
+            const hasTasks = deliverable.taskCount > 0;
+            const taskBadgeText = hasTasks ? `${deliverable.taskCount} task${deliverable.taskCount > 1 ? 's' : ''}` : 'No tasks';
+
+            const description = deliverable.ft_description || '';
+
+            html += `
+                <div class="submit-tasks-item ${isSelected ? 'selected' : ''} ${description ? 'has-tooltip' : ''}"
+                     data-id="${escapeAttr(deliverable.ft_deliverableid)}"
+                     data-tooltip="${escapeAttr(description)}"
+                     onclick="toggleProcessDeliverableItem('${escapeAttr(deliverable.ft_deliverableid)}')">
+                    <div class="submit-tasks-checkbox"><i class="ms-Icon ms-Icon--CheckMark"></i></div>
+                    <div class="submit-tasks-item-content">
+                        <div class="submit-tasks-item-name">${escapeHtml(deliverable.ft_name)}</div>
+                        <div class="submit-tasks-item-meta">
+                            <span class="submit-tasks-item-deliverable" style="color: ${hasTasks ? '#107c10' : '#8a8886'};">
+                                <i class="ms-Icon ${hasTasks ? 'ms-Icon--TaskSolid' : 'ms-Icon--TaskList'}"></i>
+                                ${taskBadgeText}
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            `;
+        });
+
+        listContainer.innerHTML = html;
+    }
+
+    // Toggle selection of a single deliverable
+    window.toggleProcessDeliverableItem = function(deliverableId) {
+        if (processDeliverablesState.selectedDeliverableIds.has(deliverableId)) {
+            processDeliverablesState.selectedDeliverableIds.delete(deliverableId);
+        } else {
+            processDeliverablesState.selectedDeliverableIds.add(deliverableId);
+        }
+
+        // Update UI
+        const item = document.querySelector(`.submit-tasks-item[data-id="${deliverableId}"]`);
+        if (item) {
+            item.classList.toggle('selected', processDeliverablesState.selectedDeliverableIds.has(deliverableId));
+        }
+
+        // Update select all checkbox
+        updateProcessDeliverablesSelectAllCheckbox();
+        updateProcessDeliverablesCounts();
+    };
+
+    // Toggle select all deliverables
+    window.toggleSelectAllDeliverables = function() {
+        const isAllSelected = processDeliverablesState.selectedDeliverableIds.size === processDeliverablesState.allDeliverables.length &&
+                              processDeliverablesState.allDeliverables.length > 0;
+
+        if (isAllSelected) {
+            // Deselect all
+            processDeliverablesState.selectedDeliverableIds.clear();
+        } else {
+            // Select all
+            processDeliverablesState.allDeliverables.forEach(d => {
+                processDeliverablesState.selectedDeliverableIds.add(d.ft_deliverableid);
+            });
+        }
+
+        // Update UI
+        renderProcessDeliverablesList();
+        updateProcessDeliverablesSelectAllCheckbox();
+        updateProcessDeliverablesCounts();
+    };
+
+    // Update select all checkbox state
+    function updateProcessDeliverablesSelectAllCheckbox() {
+        const selectAllEl = document.getElementById('process-deliverables-select-all');
+        const isAllSelected = processDeliverablesState.selectedDeliverableIds.size === processDeliverablesState.allDeliverables.length &&
+                              processDeliverablesState.allDeliverables.length > 0;
+        selectAllEl.classList.toggle('selected', isAllSelected);
+    }
+
+    // Update counts and button state
+    function updateProcessDeliverablesCounts() {
+        const count = processDeliverablesState.selectedDeliverableIds.size;
+        document.getElementById('process-deliverables-selected-count').textContent = count;
+
+        const confirmBtn = document.getElementById('process-deliverables-confirm-btn');
+        confirmBtn.disabled = count === 0;
+    }
+
+    // Confirm and process selected deliverables
+    window.confirmProcessDeliverables = async function() {
+        const selectedIds = Array.from(processDeliverablesState.selectedDeliverableIds);
+
+        if (selectedIds.length === 0) {
+            showToast('No Selection', 'Please select at least one deliverable to process.', 'warning');
+            return;
+        }
+
+        // Check if project is selected
+        if (!state.selectedProjectId) {
+            showToast('No Project Selected', 'Please select a project first.', 'warning');
+            return;
+        }
+
+        const confirmBtn = document.getElementById('process-deliverables-confirm-btn');
+        confirmBtn.disabled = true;
+        confirmBtn.textContent = 'Processing...';
+
+        try {
+            // Get selected deliverables info
+            const selectedDeliverables = processDeliverablesState.allDeliverables.filter(
+                d => selectedIds.includes(d.ft_deliverableid)
+            );
+
+            // Build context with all selected deliverables
+            const deliverableInfo = selectedDeliverables.map(d => ({
+                id: d.ft_deliverableid,
+                name: d.ft_name
+            }));
+
+            // Create single Agent Conversation for batch
+            const context = JSON.stringify({
+                type: 'ProcessDeliverables',
+                deliverables: deliverableInfo
+            });
+
+            const conversationName = selectedIds.length === 1
+                ? `Process: ${selectedDeliverables[0].ft_name}`
+                : `Process Deliverables (${selectedIds.length} deliverables)`;
+
+            const conversationData = {
+                ft_name: conversationName,
+                ft_conversationstatus: CONVERSATION_STATUS.NEW,
+                ft_context: context,
+                ft_targetagent: '100000100', // Orchestrator
+                'ft_project@odata.bind': `/ft_projects(${state.selectedProjectId})`
+            };
+
+            const createdConversation = await Xrm.WebApi.createRecord(ENTITIES.AGENT_CONVERSATION, conversationData);
+            const conversationId = createdConversation.id;
+            console.log('Created batch Agent Conversation:', conversationId);
+
+            // Update processing state for all selected deliverables
+            selectedIds.forEach(deliverableId => {
+                deliverableProcessingState[deliverableId] = {
+                    status: 'processing',
+                    conversationId: conversationId,
+                    pollInterval: null
+                };
+            });
+
+            // Update row indicators immediately
+            renderDeliverablesTable();
+
+            // Initialize Direct Line if not connected
+            if (!directLineState.isConnected) {
+                if (!directLineState.isConnecting) {
+                    await initializeDirectLine();
+                }
+                // Wait for connection
+                let waitCount = 0;
+                while (!directLineState.isConnected && waitCount < 20) {
+                    await new Promise(resolve => setTimeout(resolve, 500));
+                    waitCount++;
+                }
+                if (!directLineState.isConnected) {
+                    throw new Error('Failed to connect to Direct Line');
+                }
+            }
+
+            // Send message via Direct Line
+            const message = `Process Deliverables: ${conversationId}`;
+            const sent = await sendDirectLineActivity({
+                type: 'message',
+                text: message,
+                value: {
+                    action: 'processDeliverables',
+                    agentConversationId: conversationId,
+                    projectId: state.selectedProjectId
+                }
+            });
+
+            if (!sent) {
+                throw new Error('Failed to send message via Direct Line');
+            }
+
+            console.log('Sent Direct Line message for batch deliverables:', selectedIds);
+
+            // Start batch polling for all selected deliverables
+            startBatchConversationPolling(selectedIds, conversationId);
+
+            // Close modal
+            closeProcessDeliverablesModal();
+
+            // Show success message
+            showToast('Processing Started', `Processing ${selectedIds.length} deliverable(s) has been initiated.`, 'info');
+
+        } catch (error) {
+            console.error('Error processing deliverables:', error);
+
+            // Update all selected deliverables to error state
+            selectedIds.forEach(deliverableId => {
+                deliverableProcessingState[deliverableId] = { status: 'error', conversationId: null, pollInterval: null };
+            });
+            renderDeliverablesTable();
+
+            showToast('Error', 'Failed to process deliverables: ' + (error.message || 'Unknown error'), 'error', 8000);
+        } finally {
+            confirmBtn.textContent = 'Process Selected';
+            confirmBtn.disabled = processDeliverablesState.selectedDeliverableIds.size === 0;
+        }
+    };
+
+    // Start batch polling for multiple deliverables with shared conversation
+    function startBatchConversationPolling(deliverableIds, conversationId) {
+        // Clear any existing poll intervals for these deliverables
+        deliverableIds.forEach(deliverableId => {
+            if (deliverableProcessingState[deliverableId]?.pollInterval) {
+                clearInterval(deliverableProcessingState[deliverableId].pollInterval);
+            }
+        });
+
+        const pollInterval = setInterval(async () => {
+            try {
+                const conversation = await Xrm.WebApi.retrieveRecord(
+                    ENTITIES.AGENT_CONVERSATION,
+                    conversationId,
+                    '?$select=ft_conversationstatus'
+                );
+
+                const convStatus = conversation.ft_conversationstatus;
+
+                // Update the conversation status for all deliverables in batch
+                deliverableIds.forEach(deliverableId => {
+                    const currentState = deliverableProcessingState[deliverableId];
+                    deliverableProcessingState[deliverableId] = {
+                        ...currentState,
+                        conversationStatus: convStatus
+                    };
+                });
+
+                // Update all buttons to reflect current status
+                renderDeliverablesTable();
+
+                // Check if completed (Closed = 100000600) - stop polling
+                if (convStatus === CONVERSATION_STATUS.CLOSED) {
+                    clearInterval(pollInterval);
+
+                    deliverableIds.forEach(deliverableId => {
+                        deliverableProcessingState[deliverableId] = {
+                            status: 'completed',
+                            conversationId: conversationId,
+                            conversationStatus: convStatus,
+                            pollInterval: null
+                        };
+                    });
+
+                    renderDeliverablesTable();
+
+                    showToast('Processing Complete', `${deliverableIds.length} deliverable(s) have been processed successfully.`, 'success');
+
+                    // Refresh tasks data after completion
+                    await loadTasks();
+                }
+
+            } catch (error) {
+                console.error('Error polling batch conversation status:', error);
+                // Don't stop polling on error, just log it
+            }
+        }, 5000); // Poll every 5 seconds
+
+        // Store poll interval reference in first deliverable (for cleanup)
+        if (deliverableIds.length > 0) {
+            deliverableProcessingState[deliverableIds[0]].pollInterval = pollInterval;
+        }
+    }
+
+})();

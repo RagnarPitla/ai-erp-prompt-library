@@ -1,0 +1,17 @@
+<botcomponent_connectionreferenceset>
+  <botcomponent_connectionreference botcomponentid.schemaname="copilots_header_031e6.action.MicrosoftDataverse-MicrosoftDataverseMCPServer" connectionreferenceid.connectionreferencelogicalname="copilots_header_031e6.shared_commondataserviceforapps.e6e33ea5f0f24cc2befd88e1dac8b8e2">
+    <iscustomizable>1</iscustomizable>
+  </botcomponent_connectionreference>
+  <botcomponent_connectionreference botcomponentid.schemaname="copilots_header_113ea.action.MicrosoftDataverse-MicrosoftDataverseMCPServer" connectionreferenceid.connectionreferencelogicalname="copilots_header_113ea.shared_commondataserviceforapps.e6e33ea5f0f24cc2befd88e1dac8b8e2">
+    <iscustomizable>1</iscustomizable>
+  </botcomponent_connectionreference>
+  <botcomponent_connectionreference botcomponentid.schemaname="copilots_header_dc543.action.MicrosoftDataverse-MicrosoftDataverseMCPServer" connectionreferenceid.connectionreferencelogicalname="copilots_header_dc543.shared_commondataserviceforapps.e6e33ea5f0f24cc2befd88e1dac8b8e2">
+    <iscustomizable>1</iscustomizable>
+  </botcomponent_connectionreference>
+  <botcomponent_connectionreference botcomponentid.schemaname="copilots_header_dc543.action.MicrosoftDataverse-Performanunboundactioninselectedenvironment" connectionreferenceid.connectionreferencelogicalname="copilots_header_dc543.shared_commondataserviceforapps.e6e33ea5f0f24cc2befd88e1dac8b8e2">
+    <iscustomizable>1</iscustomizable>
+  </botcomponent_connectionreference>
+  <botcomponent_connectionreference botcomponentid.schemaname="copilots_header_ft_orchestratoragent.action.MicrosoftDataverse-MicrosoftDataverseMCPServer" connectionreferenceid.connectionreferencelogicalname="copilots_header_ft_orchestratoragent.shared_commondataserviceforapps.e6e33ea5f0f24cc2befd88e1dac8b8e2">
+    <iscustomizable>1</iscustomizable>
+  </botcomponent_connectionreference>
+</botcomponent_connectionreferenceset>

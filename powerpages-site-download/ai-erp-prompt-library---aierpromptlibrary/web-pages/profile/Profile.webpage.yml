@@ -1,0 +1,13 @@
+adx_enablerating: false
+adx_enabletracking: false
+adx_excludefromsearch: false
+adx_hiddenfromsitemap: true
+adx_isroot: true
+adx_name: Profile
+adx_pagetemplateid: 8a05205c-0314-4349-a1b7-bd5cf4560e7b
+adx_parentpageid: a257a83f-5714-4d25-8a4f-c5319eb6ff8c
+adx_partialurl: profile
+adx_publishingstateid: 9dad04eb-1ebb-43cc-916a-6f4a0b5308b1
+adx_sharedpageconfiguration: false
+adx_title: Profile
+adx_webpageid: 9e3b9710-9a25-4cac-a7ff-234b3539626c

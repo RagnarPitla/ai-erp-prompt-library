@@ -1,0 +1,41 @@
+<bot schemaname="copilots_header_ft_orchestratoragent">
+  <authenticationconfiguration>{
+  "$kind": "BotAuthenticationConfiguration"
+}</authenticationconfiguration>
+  <authenticationmode>1</authenticationmode>
+  <authenticationtrigger>0</authenticationtrigger>
+  <iconbase64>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</iconbase64>
+  <iscustomizable>0</iscustomizable>
+  <language>1033</language>
+  <name>Implementation Agent - Orchestrator</name>
+  <runtimeprovider>0</runtimeprovider>
+  <synchronizationstatus>{
+  "$kind": "BotSynchronizationDetails",
+  "contentVersion": 2,
+  "lastFinishedPublishOperation": {
+    "$kind": "PublishResultDetails",
+    "operationStart": "2026-01-30T00:33:20.1283532Z",
+    "operationEnd": "2026-01-30T00:33:49.1445168Z",
+    "status": "Succeeded"
+  },
+  "lastPublishedDetails": {
+    "$kind": "SuccessfulPublishResultDetails",
+    "authenticationMode": "None"
+  },
+  "lastPublishedOnUtc": "2026-01-30T00:33:44.9432356",
+  "currentSynchronizationState": {
+    "$kind": "SynchronizationState",
+    "botRegistration": {
+      "$kind": "BotRegistrationDetails",
+      "botRegistrationIdConsumptionTime": "2026-01-27T09:48:15Z",
+      "applicationId": "14c5541c-800f-4942-8143-9d0fd350d791",
+      "isAppAvailableInTenant": true
+    },
+    "provisioningStatus": "Provisioned",
+    "state": "Synchronized"
+  },
+  "lastSynchronizedOnUtc": "2026-01-30T00:34:04.7613168Z"
+}</synchronizationstatus>
+  <template>default-2.1.0</template>
+  <timezoneruleversionnumber>4</timezoneruleversionnumber>
+</bot>

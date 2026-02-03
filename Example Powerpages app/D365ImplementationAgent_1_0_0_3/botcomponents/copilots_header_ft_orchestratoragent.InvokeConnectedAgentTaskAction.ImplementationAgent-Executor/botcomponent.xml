@@ -1,0 +1,12 @@
+<botcomponent schemaname="copilots_header_ft_orchestratoragent.InvokeConnectedAgentTaskAction.ImplementationAgent-Executor">
+  <componenttype>9</componenttype>
+  <description>The Executor Agent is a sub-agent of the Orchestrator Agent. It picks up scheduled tasks, executes the work defined in task instructions, produces artifacts, runs validation tests, generates evidence records, and reports completion status (Completed or Failed). It is triggered on demand by the Orchestrator Agent.
+</description>
+  <iscustomizable>0</iscustomizable>
+  <name>Implementation Agent - Executor</name>
+  <parentbotid>
+    <schemaname>copilots_header_ft_orchestratoragent</schemaname>
+  </parentbotid>
+  <statecode>0</statecode>
+  <statuscode>1</statuscode>
+</botcomponent>

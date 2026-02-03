@@ -1,0 +1,11 @@
+<botcomponent schemaname="copilots_header_ft_orchestratoragent.InvokeConnectedAgentTaskAction.ImplementationAgent-Planning">
+  <componenttype>9</componenttype>
+  <description>The Planning Agent is a sub-agent of the Orchestrator Agent. It monitors tasks with Submitted status, validates dependencies by checking pre task and post task descriptions, determines execution sequence, and schedules tasks for the Executor Agent to pick up. It is triggered on demand by the Orchestrator Agent and only schedules tasks when their dependent tasks are completed.</description>
+  <iscustomizable>0</iscustomizable>
+  <name>Implementation Agent - Planning</name>
+  <parentbotid>
+    <schemaname>copilots_header_ft_orchestratoragent</schemaname>
+  </parentbotid>
+  <statecode>0</statecode>
+  <statuscode>1</statuscode>
+</botcomponent>

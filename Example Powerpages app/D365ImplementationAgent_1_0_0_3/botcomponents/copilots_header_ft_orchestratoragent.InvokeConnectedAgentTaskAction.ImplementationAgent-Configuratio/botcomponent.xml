@@ -1,0 +1,11 @@
+<botcomponent schemaname="copilots_header_ft_orchestratoragent.InvokeConnectedAgentTaskAction.ImplementationAgent-Configuratio">
+  <componenttype>9</componenttype>
+  <description>The Configuration Agent is a sub-agent of the Orchestrator Agent. It processes Agent Conversations assigned to it, matches appropriate Agent Skills based on deliverable descriptions, and generates detailed Tasks for executing configuration work in Dynamics 365. It is triggered on demand by the Orchestrator Agent.</description>
+  <iscustomizable>0</iscustomizable>
+  <name>Implementation Agent - Configuration</name>
+  <parentbotid>
+    <schemaname>copilots_header_ft_orchestratoragent</schemaname>
+  </parentbotid>
+  <statecode>0</statecode>
+  <statuscode>1</statuscode>
+</botcomponent>

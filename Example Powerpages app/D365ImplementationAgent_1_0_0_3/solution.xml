@@ -1,0 +1,211 @@
+<ImportExportXml version="9.2.26013.138" SolutionPackageVersion="9.2" languagecode="1033" generatedBy="CrmLive" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" OrganizationVersion="9.2.26013.138" OrganizationSchemaType="Standard" CRMServerServiceabilityVersion="9.2.26014.00139">
+  <SolutionManifest>
+    <UniqueName>D365ImplementationAgent</UniqueName>
+    <LocalizedNames>
+      <LocalizedName description="D365 Implementation Agent" languagecode="1033" />
+    </LocalizedNames>
+    <Descriptions />
+    <Version>1.0.0.3</Version>
+    <Managed>0</Managed>
+    <Publisher>
+      <UniqueName>Fasttrack</UniqueName>
+      <LocalizedNames>
+        <LocalizedName description="Fasttrack" languagecode="1033" />
+      </LocalizedNames>
+      <Descriptions>
+        <Description description="Fasttrack" languagecode="1033" />
+      </Descriptions>
+      <EMailAddress xsi:nil="true"></EMailAddress>
+      <SupportingWebsiteUrl xsi:nil="true"></SupportingWebsiteUrl>
+      <CustomizationPrefix>ft</CustomizationPrefix>
+      <CustomizationOptionValuePrefix>97440</CustomizationOptionValuePrefix>
+      <Addresses>
+        <Address>
+          <AddressNumber>1</AddressNumber>
+          <AddressTypeCode>1</AddressTypeCode>
+          <City xsi:nil="true"></City>
+          <County xsi:nil="true"></County>
+          <Country xsi:nil="true"></Country>
+          <Fax xsi:nil="true"></Fax>
+          <FreightTermsCode xsi:nil="true"></FreightTermsCode>
+          <ImportSequenceNumber xsi:nil="true"></ImportSequenceNumber>
+          <Latitude xsi:nil="true"></Latitude>
+          <Line1 xsi:nil="true"></Line1>
+          <Line2 xsi:nil="true"></Line2>
+          <Line3 xsi:nil="true"></Line3>
+          <Longitude xsi:nil="true"></Longitude>
+          <Name xsi:nil="true"></Name>
+          <PostalCode xsi:nil="true"></PostalCode>
+          <PostOfficeBox xsi:nil="true"></PostOfficeBox>
+          <PrimaryContactName xsi:nil="true"></PrimaryContactName>
+          <ShippingMethodCode>1</ShippingMethodCode>
+          <StateOrProvince xsi:nil="true"></StateOrProvince>
+          <Telephone1 xsi:nil="true"></Telephone1>
+          <Telephone2 xsi:nil="true"></Telephone2>
+          <Telephone3 xsi:nil="true"></Telephone3>
+          <TimeZoneRuleVersionNumber xsi:nil="true"></TimeZoneRuleVersionNumber>
+          <UPSZone xsi:nil="true"></UPSZone>
+          <UTCOffset xsi:nil="true"></UTCOffset>
+          <UTCConversionTimeZoneCode xsi:nil="true"></UTCConversionTimeZoneCode>
+        </Address>
+        <Address>
+          <AddressNumber>2</AddressNumber>
+          <AddressTypeCode>1</AddressTypeCode>
+          <City xsi:nil="true"></City>
+          <County xsi:nil="true"></County>
+          <Country xsi:nil="true"></Country>
+          <Fax xsi:nil="true"></Fax>
+          <FreightTermsCode xsi:nil="true"></FreightTermsCode>
+          <ImportSequenceNumber xsi:nil="true"></ImportSequenceNumber>
+          <Latitude xsi:nil="true"></Latitude>
+          <Line1 xsi:nil="true"></Line1>
+          <Line2 xsi:nil="true"></Line2>
+          <Line3 xsi:nil="true"></Line3>
+          <Longitude xsi:nil="true"></Longitude>
+          <Name xsi:nil="true"></Name>
+          <PostalCode xsi:nil="true"></PostalCode>
+          <PostOfficeBox xsi:nil="true"></PostOfficeBox>
+          <PrimaryContactName xsi:nil="true"></PrimaryContactName>
+          <ShippingMethodCode>1</ShippingMethodCode>
+          <StateOrProvince xsi:nil="true"></StateOrProvince>
+          <Telephone1 xsi:nil="true"></Telephone1>
+          <Telephone2 xsi:nil="true"></Telephone2>
+          <Telephone3 xsi:nil="true"></Telephone3>
+          <TimeZoneRuleVersionNumber xsi:nil="true"></TimeZoneRuleVersionNumber>
+          <UPSZone xsi:nil="true"></UPSZone>
+          <UTCOffset xsi:nil="true"></UTCOffset>
+          <UTCConversionTimeZoneCode xsi:nil="true"></UTCConversionTimeZoneCode>
+        </Address>
+      </Addresses>
+    </Publisher>
+    <RootComponents>
+      <RootComponent type="1" schemaName="ft_agentconversation" behavior="0" />
+      <RootComponent type="1" schemaName="ft_agentskill" behavior="0" />
+      <RootComponent type="1" schemaName="ft_artifact" behavior="0" />
+      <RootComponent type="1" schemaName="ft_businessprocess" behavior="0" />
+      <RootComponent type="1" schemaName="ft_configuration" behavior="0" />
+      <RootComponent type="1" schemaName="ft_deliverable" behavior="0" />
+      <RootComponent type="1" schemaName="ft_evidence" behavior="0" />
+      <RootComponent type="1" schemaName="ft_feedback" behavior="0" />
+      <RootComponent type="1" schemaName="ft_milestone" behavior="0" />
+      <RootComponent type="1" schemaName="ft_process" behavior="0" />
+      <RootComponent type="1" schemaName="ft_project" behavior="0" />
+      <RootComponent type="1" schemaName="ft_scenario" behavior="0" />
+      <RootComponent type="1" schemaName="ft_task" behavior="0" />
+      <RootComponent type="1" schemaName="ft_validationtask" behavior="0" />
+      <RootComponent type="9" schemaName="ft_artifactdirection" behavior="0" />
+      <RootComponent type="61" schemaName="ft_/icons/add.svg" behavior="0" />
+      <RootComponent type="61" schemaName="ft_/icons/agentconversations.svg" behavior="0" />
+      <RootComponent type="61" schemaName="ft_/icons/agentskills.svg" behavior="0" />
+      <RootComponent type="61" schemaName="ft_/icons/artifacts.svg" behavior="0" />
+      <RootComponent type="61" schemaName="ft_/icons/businessprocesses.svg" behavior="0" />
+      <RootComponent type="61" schemaName="ft_/icons/configurations.svg" behavior="0" />
+      <RootComponent type="61" schemaName="ft_/icons/darkmode.svg" behavior="0" />
+      <RootComponent type="61" schemaName="ft_/icons/dashboard.svg" behavior="0" />
+      <RootComponent type="61" schemaName="ft_/icons/deliverables.svg" behavior="0" />
+      <RootComponent type="61" schemaName="ft_/icons/edit.svg" behavior="0" />
+      <RootComponent type="61" schemaName="ft_/icons/evidences.svg" behavior="0" />
+      <RootComponent type="61" schemaName="ft_/icons/feedbacks.svg" behavior="0" />
+      <RootComponent type="61" schemaName="ft_/icons/help.svg" behavior="0" />
+      <RootComponent type="61" schemaName="ft_/icons/implementationagentdashboard.svg" behavior="0" />
+      <RootComponent type="61" schemaName="ft_/icons/info.svg" behavior="0" />
+      <RootComponent type="61" schemaName="ft_/icons/lightmode.svg" behavior="0" />
+      <RootComponent type="61" schemaName="ft_/icons/milestones.svg" behavior="0" />
+      <RootComponent type="61" schemaName="ft_/icons/openinnewwindow.svg" behavior="0" />
+      <RootComponent type="61" schemaName="ft_/icons/processes.svg" behavior="0" />
+      <RootComponent type="61" schemaName="ft_/icons/projects.svg" behavior="0" />
+      <RootComponent type="61" schemaName="ft_/icons/refresh.svg" behavior="0" />
+      <RootComponent type="61" schemaName="ft_/icons/scenarios.svg" behavior="0" />
+      <RootComponent type="61" schemaName="ft_/icons/send.svg" behavior="0" />
+      <RootComponent type="61" schemaName="ft_/icons/tasks.svg" behavior="0" />
+      <RootComponent type="61" schemaName="ft_/icons/validationtasks.svg" behavior="0" />
+      <RootComponent type="61" schemaName="ft_/scripts/ArtifactFormHandler.js" behavior="0" />
+      <RootComponent type="61" schemaName="ft_FeatureHierarchy.js" behavior="0" />
+      <RootComponent type="61" schemaName="ft_ImplementationAgentDashboard.css" behavior="0" />
+      <RootComponent type="61" schemaName="ft_ImplementationAgentDashboard.html" behavior="0" />
+      <RootComponent type="61" schemaName="ft_ImplementationAgentDashboard.js" behavior="0" />
+      <RootComponent type="62" schemaName="ft_ImplementationAgent" behavior="0" />
+      <RootComponent type="66" schemaName="ft_ft.JsonTreeViewer" behavior="0" />
+      <RootComponent type="80" schemaName="ft_ImplementationAgent" behavior="0" />
+      <RootComponent type="91" id="{e7f8dfe8-3f00-f111-8406-000d3a305a99}" schemaName="D365ErpMcpCustomAPI, Version=1.0.0.0, Culture=neutral, PublicKeyToken=122f0fcb721e03dd" behavior="0" />
+      <RootComponent type="91" id="{896b8050-d3fd-f011-8406-7ced8d6dc17d}" schemaName="D365FnOODataSyncPlugin, Version=1.0.0.0, Culture=neutral, PublicKeyToken=295aaa601dbcc00c" behavior="0" />
+    </RootComponents>
+    <MissingDependencies>
+      <MissingDependency>
+        <Required type="61" schemaName="msdyn_/Images/AppModule_Default_Icon.png" displayName="msdyn_/Images/AppModule_Default_Icon.png" solution="AppModuleWebResources (2.5)">
+          <package appName="AppModule Web Resources Package" version="2.5">AppModuleWebResources (2.5)</package>
+        </Required>
+        <Dependent type="80" schemaName="ft_ImplementationAgent" displayName="Implementation Agent" />
+      </MissingDependency>
+      <MissingDependency>
+        <Required type="66" schemaName="MscrmControls.RichTextEditor.RichTextEditorControl" displayName="MscrmControls.RichTextEditor.RichTextEditorControl" solution="msdyn_RichTextEditor (1.26013.2.9036)">
+          <package appName="msdynce_Activities" version="9.0.26014.260122001">msdynce_EnableUCIByDefault (9.0.26014.260122001)</package>
+          <package appName="msdyn_CustomControlsExtended" version="1.26013.2.6465">msdyn_TimelineExtended (1.26013.2.6465)</package>
+        </Required>
+        <Dependent type="60" displayName="Information" parentDisplayName="Scenario" id="{38677e7c-f3a4-472f-b4e5-811fc31866a6}" />
+      </MissingDependency>
+      <MissingDependency>
+        <Required type="66" schemaName="MscrmControls.RichTextEditor.RichTextEditorControl" displayName="MscrmControls.RichTextEditor.RichTextEditorControl" solution="msdyn_RichTextEditor (1.26013.2.9036)">
+          <package appName="msdynce_Activities" version="9.0.26014.260122001">msdynce_EnableUCIByDefault (9.0.26014.260122001)</package>
+          <package appName="msdyn_CustomControlsExtended" version="1.26013.2.6465">msdyn_TimelineExtended (1.26013.2.6465)</package>
+        </Required>
+        <Dependent type="60" displayName="Information" parentDisplayName="Process" id="{87b5bf37-5adf-4923-bed9-9e1a06f06e8f}" />
+      </MissingDependency>
+      <MissingDependency>
+        <Required type="66" schemaName="MscrmControls.RichTextEditor.RichTextEditorControl" displayName="MscrmControls.RichTextEditor.RichTextEditorControl" solution="msdyn_RichTextEditor (1.26013.2.9036)">
+          <package appName="msdynce_Activities" version="9.0.26014.260122001">msdynce_EnableUCIByDefault (9.0.26014.260122001)</package>
+          <package appName="msdyn_CustomControlsExtended" version="1.26013.2.6465">msdyn_TimelineExtended (1.26013.2.6465)</package>
+        </Required>
+        <Dependent type="60" displayName="Information" parentDisplayName="Evidence" id="{8d7a8b0a-5b1f-4be9-b393-13b47bc5f121}" />
+      </MissingDependency>
+      <MissingDependency>
+        <Required type="66" schemaName="MscrmControls.RichTextEditor.RichTextEditorControl" displayName="MscrmControls.RichTextEditor.RichTextEditorControl" solution="msdyn_RichTextEditor (1.26013.2.9036)">
+          <package appName="msdynce_Activities" version="9.0.26014.260122001">msdynce_EnableUCIByDefault (9.0.26014.260122001)</package>
+          <package appName="msdyn_CustomControlsExtended" version="1.26013.2.6465">msdyn_TimelineExtended (1.26013.2.6465)</package>
+        </Required>
+        <Dependent type="60" displayName="Information" parentDisplayName="Task" id="{a4949722-2d17-442f-8cd8-8b9ea077844d}" />
+      </MissingDependency>
+      <MissingDependency>
+        <Required type="66" schemaName="MscrmControls.RichTextEditor.RichTextEditorControl" displayName="MscrmControls.RichTextEditor.RichTextEditorControl" solution="msdyn_RichTextEditor (1.26013.2.9036)">
+          <package appName="msdynce_Activities" version="9.0.26014.260122001">msdynce_EnableUCIByDefault (9.0.26014.260122001)</package>
+          <package appName="msdyn_CustomControlsExtended" version="1.26013.2.6465">msdyn_TimelineExtended (1.26013.2.6465)</package>
+        </Required>
+        <Dependent type="60" displayName="Information" parentDisplayName="Deliverable" id="{b1115bd2-c60b-4112-95a3-706576039193}" />
+      </MissingDependency>
+      <MissingDependency>
+        <Required type="66" schemaName="MscrmControls.RichTextEditor.RichTextEditorControl" displayName="MscrmControls.RichTextEditor.RichTextEditorControl" solution="msdyn_RichTextEditor (1.26013.2.9036)">
+          <package appName="msdynce_Activities" version="9.0.26014.260122001">msdynce_EnableUCIByDefault (9.0.26014.260122001)</package>
+          <package appName="msdyn_CustomControlsExtended" version="1.26013.2.6465">msdyn_TimelineExtended (1.26013.2.6465)</package>
+        </Required>
+        <Dependent type="60" displayName="Information" parentDisplayName="Business Process" id="{ca26a7c7-2e51-406b-b8a9-a43597aba129}" />
+      </MissingDependency>
+      <MissingDependency>
+        <Required type="66" schemaName="MscrmControls.RichTextEditor.RichTextEditorControl" displayName="MscrmControls.RichTextEditor.RichTextEditorControl" solution="msdyn_RichTextEditor (1.26013.2.9036)">
+          <package appName="msdynce_Activities" version="9.0.26014.260122001">msdynce_EnableUCIByDefault (9.0.26014.260122001)</package>
+          <package appName="msdyn_CustomControlsExtended" version="1.26013.2.6465">msdyn_TimelineExtended (1.26013.2.6465)</package>
+        </Required>
+        <Dependent type="60" displayName="Information" parentDisplayName="Agent Skill" id="{cfa1d37e-cde2-4bbf-a6b0-74dc791481ba}" />
+      </MissingDependency>
+      <MissingDependency>
+        <Required type="66" schemaName="MscrmControls.RichTextEditor.RichTextEditorControl" displayName="MscrmControls.RichTextEditor.RichTextEditorControl" solution="msdyn_RichTextEditor (1.26013.2.9036)">
+          <package appName="msdynce_Activities" version="9.0.26014.260122001">msdynce_EnableUCIByDefault (9.0.26014.260122001)</package>
+          <package appName="msdyn_CustomControlsExtended" version="1.26013.2.6465">msdyn_TimelineExtended (1.26013.2.6465)</package>
+        </Required>
+        <Dependent type="60" displayName="Information" parentDisplayName="Feedback" id="{d9e28f8f-b2af-48ae-8af1-c95e00b04b6f}" />
+      </MissingDependency>
+      <MissingDependency>
+        <Required type="66" schemaName="MscrmControls.RichTextEditor.RichTextEditorControl" displayName="MscrmControls.RichTextEditor.RichTextEditorControl" solution="msdyn_RichTextEditor (1.26013.2.9036)">
+          <package appName="msdynce_Activities" version="9.0.26014.260122001">msdynce_EnableUCIByDefault (9.0.26014.260122001)</package>
+          <package appName="msdyn_CustomControlsExtended" version="1.26013.2.6465">msdyn_TimelineExtended (1.26013.2.6465)</package>
+        </Required>
+        <Dependent type="60" displayName="Information" parentDisplayName="Validation Task" id="{e57a189d-498a-4a2f-a1c3-3d23e7200523}" />
+      </MissingDependency>
+      <MissingDependency>
+        <Required type="SettingDefinition" displayName="AppChannel" solution="msdyn_AppFrameworkInfraExtensions (1.0.0.15)" id.uniquename="AppChannel">
+          <package appName="PowerAppsAppFramework Package" version="1.0.0.25">PowerAppsAppFramework_Anchor (1.0.0.25)</package>
+        </Required>
+        <Dependent type="AppSetting" displayName="parentappmoduleid.uniquename=ft_ImplementationAgent,settingdefinitionid.uniquename=AppChannel" id.parentappmoduleid.uniquename="ft_ImplementationAgent" id.settingdefinitionid.uniquename="AppChannel" />
+      </MissingDependency>
+    </MissingDependencies>
+  </SolutionManifest>
+</ImportExportXml>

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Agent AI Builder - Chat Interface</title>
+    <script type="module" crossorigin src="./assets/app.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/app.css">
+  
+    <script>
+      // Power Apps SDK initialization
+      window.__POWER_APPS_CONTEXT__ = window.__POWER_APPS_CONTEXT__ || {};
+
+      // Check if running in Power Apps iframe
+      window.__IS_POWER_APPS__ = window.parent !== window &&
+        (window.location.ancestorOrigins?.[0]?.includes('powerapps.com') ||
+         window.location.ancestorOrigins?.[0]?.includes('dynamics.com'));
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>

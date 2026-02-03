@@ -1,0 +1,44 @@
+// ft_ArtifactFormHandler.js
+// Handles conditional editability of ft_contents based on ft_direction value
+
+var FT = FT || {};
+FT.Artifact = FT.Artifact || {};
+
+/**
+ * Form OnLoad event handler
+ * Sets initial editability state of ft_contents based on ft_direction value
+ */
+FT.Artifact.FormOnLoad = function(executionContext) {
+    var formContext = executionContext.getFormContext();
+    FT.Artifact.SetContentsEditability(formContext);
+};
+
+/**
+ * ft_direction OnChange event handler
+ * Updates ft_contents editability when direction changes
+ */
+FT.Artifact.DirectionOnChange = function(executionContext) {
+    var formContext = executionContext.getFormContext();
+    FT.Artifact.SetContentsEditability(formContext);
+};
+
+/**
+ * Sets the editability of ft_contents based on ft_direction value
+ * @param {Object} formContext - The form context
+ */
+FT.Artifact.SetContentsEditability = function(formContext) {
+    var directionAttr = formContext.getAttribute("ft_direction");
+    var contentsControl = formContext.getControl("ft_contents");
+
+    if (!contentsControl) {
+        return;
+    }
+
+    var directionValue = directionAttr ? directionAttr.getValue() : null;
+
+    // 100000000 = "input" - make contents editable
+    // Any other value (including null) - make contents read-only
+    var isInput = (directionValue === 100000000);
+
+    contentsControl.setDisabled(!isInput);
+};

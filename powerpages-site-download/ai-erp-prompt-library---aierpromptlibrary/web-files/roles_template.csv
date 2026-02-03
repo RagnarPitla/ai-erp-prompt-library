@@ -1,0 +1,7 @@
+ID	Name	Description	Icon	Color	Type
+accounts-payable-clerk	Accounts Payable Clerk	Day-to-day AP processing, vendor invoices, and short-term cash outflow visibility.	ReceiptMoney	#B8432F	role
+accounts-receivable-analyst	Accounts Receivable Analyst	Customer balances, collections, AR risk, and cash inflow insights.	MoneyHand	#0078D4	role
+convergence-2025	Convergence 2025	End-to-end demo flow: order inquiry → inventory check → transfer creation for Convergence 2025 showcase.	Flowchart	#512DA8	demo
+finance-analyst-fpna	Finance Analyst / FP&A	Financial planning, performance reporting, and profitability analysis.	DataTrending	#009688	role
+warehouse-manager	Warehouse Manager	Oversees warehouse operations, work execution, and inventory health.	BoxMultiple	#795548	role
+order-to-cash	Order to Cash	End-to-end process from sales order creation to payment collection.	ShoppingCart	#0078D4	process

@@ -1,0 +1,11 @@
+<botcomponent schemaname="copilots_header_ft_orchestratoragent.gpt.default">
+  <componenttype>15</componenttype>
+  <description>The Orchestrator Agent is the central coordinator of the D365 implementation workflow. It receives user input from chat messages or commands, gathers project context, creates Agent Conversations, and triggers sub-agents (Configuration, Planning, Executor) on demand to process work.</description>
+  <iscustomizable>0</iscustomizable>
+  <name>Implementation Agent - Orchestrator</name>
+  <parentbotid>
+    <schemaname>copilots_header_ft_orchestratoragent</schemaname>
+  </parentbotid>
+  <statecode>0</statecode>
+  <statuscode>1</statuscode>
+</botcomponent>

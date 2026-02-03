@@ -1,0 +1,9 @@
+kind: TaskDialog
+modelDisplayName: Implementation Agent - Executor
+modelDescription: |
+  The Executor Agent is a sub-agent of the Orchestrator Agent. It picks up scheduled tasks, executes the work defined in task instructions, produces artifacts, runs validation tests, generates evidence records, and reports completion status (Completed or Failed). It is triggered on demand by the Orchestrator Agent.
+action:
+  kind: InvokeConnectedAgentTaskAction
+  botSchemaName: copilots_header_dc543
+  historyType:
+    kind: ConversationHistory

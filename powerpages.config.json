@@ -1,0 +1,7 @@
+{
+  "$schema": "https://json.schemastore.org/powerpages.config.json",
+  "compiledPath": "dist",
+  "defaultLandingPage": "index.html",
+  "siteName": "AI ERP Prompt Library - aierpromptlibrary",
+  "includeSource": false
+}

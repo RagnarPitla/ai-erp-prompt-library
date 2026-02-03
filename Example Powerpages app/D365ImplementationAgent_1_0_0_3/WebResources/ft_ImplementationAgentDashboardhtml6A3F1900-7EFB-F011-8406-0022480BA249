@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Implementation Agent Dashboard</title>
+    <script src="/WebResources/ClientGlobalContext.js.aspx"></script>
+    <link rel="stylesheet" href="/WebResources/ft_ImplementationAgentDashboard.css">
+    <link rel="stylesheet" href="https://static2.sharepointonline.com/files/fabric/office-ui-fabric-core/11.0.0/css/fabric.min.css">
+</head>
+<body>
+    <div id="app">
+        <!-- Main Content -->
+        <main class="main-content">
+            <!-- Milestones Section -->
+            <section class="collapsible-section">
+                <div class="section-header milestones-header">
+                    <div class="section-header-left" onclick="toggleSection('milestones')">
+                        <i class="ms-Icon ms-Icon--ChevronDown section-chevron collapsed" id="milestones-chevron"></i>
+                        <img src="/WebResources/ft_/icons/milestones.svg" alt="" class="section-icon">
+                        <span class="section-title">Milestones</span>
+                        <span class="section-count" id="milestones-count">0</span>
+                    </div>
+                    <div class="section-header-right">
+                        <img src="/WebResources/ft_/icons/projects.svg" alt="" class="project-icon">
+                        <span class="project-label">Project</span>
+                        <button class="section-header-btn import-btn" id="import-btn" onclick="event.stopPropagation(); showImportModal();" title="Import from Business Process Catalog">
+                            <img src="/WebResources/ft_/icons/add.svg" alt="Import" class="header-btn-icon" id="import-btn-icon">
+                        </button>
+                        <select id="projectDropdown" class="project-dropdown">
+                            <option value="">Loading projects...</option>
+                        </select>
+                        <button class="section-header-btn" onclick="event.stopPropagation(); showProjectDetails();" title="Project Details">
+                            <img src="/WebResources/ft_/icons/info.svg" alt="Info" class="header-btn-icon">
+                        </button>
+                        <button class="section-header-btn" onclick="event.stopPropagation(); refreshData();" title="Refresh">
+                            <img src="/WebResources/ft_/icons/refresh.svg" alt="Refresh" class="header-btn-icon">
+                        </button>
+                        <button class="section-header-btn" id="dark-mode-btn" onclick="event.stopPropagation(); toggleDarkMode();" title="Toggle Dark Mode">
+                            <img src="/WebResources/ft_/icons/darkmode.svg" alt="Dark Mode" class="header-btn-icon" id="dark-mode-icon">
+                        </button>
+                        <button class="section-header-btn" onclick="event.stopPropagation(); showHelp();" title="Help">
+                            <img src="/WebResources/ft_/icons/help.svg" alt="Help" class="header-btn-icon">
+                        </button>
+                    </div>
+                </div>
+                <div class="section-content collapsed" id="milestones-content">
+                    <div class="gantt-container" id="milestones-gantt">
+                        <div class="loading">Loading milestones...</div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Deliverables Section -->
+            <section class="collapsible-section">
+                <div class="section-header deliverables-header">
+                    <div class="section-header-left" onclick="toggleSection('deliverables')">
+                        <i class="ms-Icon ms-Icon--ChevronDown section-chevron" id="deliverables-chevron"></i>
+                        <img src="/WebResources/ft_/icons/deliverables.svg" alt="" class="section-icon">
+                        <span class="section-title">Deliverables</span>
+                        <span class="section-count" id="deliverables-count">0</span>
+                        <button class="submit-tasks-header-btn" id="process-deliverables-btn"
+                                onclick="event.stopPropagation(); showProcessDeliverablesModal();"
+                                title="Process Deliverables">
+                            <img src="/WebResources/ft_/icons/send.svg" alt="Process" class="submit-tasks-header-icon">
+                            <span class="submit-tasks-header-label">Process Deliverables</span>
+                        </button>
+                    </div>
+                </div>
+                <div class="section-content" id="deliverables-content">
+                    <div class="table-container">
+                        <table class="data-table" id="deliverables-table">
+                            <thead>
+                                <tr>
+                                    <th>Name</th>
+                                    <th>Description</th>
+                                    <th>Business Process Catalog</th>
+                                </tr>
+                            </thead>
+                            <tbody id="deliverables-body">
+                                <tr><td colspan="3" class="loading">Loading deliverables...</td></tr>
+                            </tbody>
+                        </table>
+                        <div class="pagination" id="deliverables-pagination"></div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Tasks Section -->
+            <section class="collapsible-section">
+                <div class="section-header tasks-scheduling-header">
+                    <div class="section-header-left" onclick="toggleSection('tasks')">
+                        <i class="ms-Icon ms-Icon--ChevronDown section-chevron" id="tasks-chevron"></i>
+                        <img src="/WebResources/ft_/icons/tasks.svg" alt="" class="section-icon">
+                        <span class="section-title">Tasks Scheduling</span>
+                        <span class="section-count" id="tasks-count">0</span>
+                        <button class="submit-tasks-header-btn" id="submit-tasks-btn" onclick="event.stopPropagation(); showSubmitTasksModal();" title="Submit Tasks for Processing">
+                            <img src="/WebResources/ft_/icons/send.svg" alt="Submit" class="submit-tasks-header-icon">
+                            <span class="submit-tasks-header-label">Submit Tasks</span>
+                        </button>
+                    </div>
+                </div>
+                <div class="section-content" id="tasks-content">
+                    <div class="gantt-container" id="tasks-gantt">
+                        <div class="loading">Loading tasks...</div>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <!-- Project Details Panel -->
+        <div class="side-panel" id="project-panel">
+            <div class="panel-header">
+                <span class="panel-title">Project Details</span>
+                <button class="panel-close" onclick="closeProjectPanel()">
+                    <i class="ms-Icon ms-Icon--Cancel"></i>
+                </button>
+            </div>
+            <div class="panel-content" id="project-panel-content">
+                <!-- Filled by JS -->
+            </div>
+        </div>
+
+        <!-- Task Details Modal -->
+        <div class="modal" id="task-modal">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <span class="modal-title">Task Details</span>
+                    <button class="modal-close" onclick="closeTaskModal()">
+                        <i class="ms-Icon ms-Icon--Cancel"></i>
+                    </button>
+                </div>
+                <div class="modal-body" id="task-modal-body">
+                    <!-- Filled by JS -->
+                </div>
+            </div>
+        </div>
+
+        <!-- Import Modal -->
+        <div class="modal import-modal" id="import-modal">
+            <div class="modal-content import-modal-content">
+                <div class="modal-header">
+                    <span class="modal-title" id="import-modal-title">Import from Business Process Catalog</span>
+                    <button class="modal-close" onclick="closeImportModal()">
+                        <i class="ms-Icon ms-Icon--Cancel"></i>
+                    </button>
+                </div>
+                <div class="modal-body import-modal-body">
+                    <!-- New Project Details Section (visible only for new projects) -->
+                    <div class="project-details-section" id="project-details-section" style="display: none;">
+                        <div class="import-section-divider">
+                            <span class="import-section-title">Project Details</span>
+                        </div>
+                        <div class="project-details-form">
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label for="project-name">Name <span class="required">*</span></label>
+                                    <input type="text" id="project-name" placeholder="Enter project name" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="project-start">Start Date</label>
+                                    <input type="date" id="project-start">
+                                </div>
+                                <div class="form-group">
+                                    <label for="project-end">End Date</label>
+                                    <input type="date" id="project-end">
+                                </div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group full-width">
+                                    <label for="project-description">Description</label>
+                                    <textarea id="project-description" rows="2" placeholder="Enter project description"></textarea>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <!-- Tab Bar -->
+                    <div class="import-tabs">
+                        <button class="import-tab active" data-tab="bpc" onclick="switchImportTab('bpc')">
+                            Business Process Catalog
+                        </button>
+                        <button class="import-tab" data-tab="features" onclick="switchImportTab('features')">
+                            Features
+                        </button>
+                    </div>
+                    <!-- BPC Tab Pane -->
+                    <div class="import-tab-pane active" id="import-tab-bpc">
+                    <div class="import-columns">
+                        <!-- Business Processes Column -->
+                        <div class="import-column">
+                            <div class="import-column-header">
+                                <span class="import-column-title">Business Processes</span>
+                                <span class="import-column-count" id="bp-count">0 selected</span>
+                            </div>
+                            <div class="import-search">
+                                <i class="ms-Icon ms-Icon--Search"></i>
+                                <input type="text" id="bp-search" placeholder="Search..." oninput="filterImportList('bp')">
+                            </div>
+                            <div class="import-list" id="bp-list">
+                                <div class="import-loading">Loading...</div>
+                            </div>
+                        </div>
+                        <!-- Processes Column -->
+                        <div class="import-column">
+                            <div class="import-column-header">
+                                <span class="import-column-title">Processes</span>
+                                <span class="import-column-count" id="process-count">0 selected</span>
+                            </div>
+                            <div class="import-search">
+                                <i class="ms-Icon ms-Icon--Search"></i>
+                                <input type="text" id="process-search" placeholder="Search..." oninput="filterImportList('process')">
+                            </div>
+                            <div class="import-list" id="process-list">
+                                <div class="import-placeholder">Select Business Processes first</div>
+                            </div>
+                        </div>
+                        <!-- Scenarios Column -->
+                        <div class="import-column">
+                            <div class="import-column-header">
+                                <div class="import-column-header-left">
+                                    <span class="import-column-title">Scenarios</span>
+                                    <button class="import-add-btn" onclick="showCreateScenarioModal()" title="Create New Scenario">
+                                        <i class="ms-Icon ms-Icon--Add"></i>
+                                    </button>
+                                </div>
+                                <span class="import-column-count" id="scenario-count">0 selected</span>
+                            </div>
+                            <div class="import-search">
+                                <i class="ms-Icon ms-Icon--Search"></i>
+                                <input type="text" id="scenario-search" placeholder="Search..." oninput="filterImportList('scenario')">
+                            </div>
+                            <div class="import-list" id="scenario-list">
+                                <div class="import-placeholder">Select Processes first</div>
+                            </div>
+                        </div>
+                    </div>
+                    </div>
+                    <!-- Features Tab Pane -->
+                    <div class="import-tab-pane" id="import-tab-features">
+                    <div class="import-columns import-columns-features">
+                        <!-- Products Column -->
+                        <div class="import-column">
+                            <div class="import-column-header">
+                                <span class="import-column-title">Products</span>
+                                <span class="import-column-count" id="product-count">0 selected</span>
+                            </div>
+                            <div class="import-search">
+                                <i class="ms-Icon ms-Icon--Search"></i>
+                                <input type="text" id="product-search" placeholder="Search..." oninput="filterImportList('product')">
+                            </div>
+                            <div class="import-list" id="product-list">
+                                <div class="import-loading">Loading...</div>
+                            </div>
+                        </div>
+                        <!-- Parent Features Column -->
+                        <div class="import-column">
+                            <div class="import-column-header">
+                                <span class="import-column-title">Parent Features</span>
+                                <span class="import-column-count" id="parentfeature-count">0 selected</span>
+                            </div>
+                            <div class="import-search">
+                                <i class="ms-Icon ms-Icon--Search"></i>
+                                <input type="text" id="parentfeature-search" placeholder="Search..." oninput="filterImportList('parentfeature')">
+                            </div>
+                            <div class="import-list" id="parentfeature-list">
+                                <div class="import-placeholder">Select Products first</div>
+                            </div>
+                        </div>
+                        <!-- Features Column -->
+                        <div class="import-column">
+                            <div class="import-column-header">
+                                <span class="import-column-title">Features</span>
+                                <span class="import-column-count" id="feature-count">0 selected</span>
+                            </div>
+                            <div class="import-search">
+                                <i class="ms-Icon ms-Icon--Search"></i>
+                                <input type="text" id="feature-search" placeholder="Search..." oninput="filterImportList('feature')">
+                            </div>
+                            <div class="import-list" id="feature-list">
+                                <div class="import-placeholder">Select Parent Features first</div>
+                            </div>
+                        </div>
+                    </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <div class="import-summary" id="import-summary">
+                        <span>Selected: <strong id="summary-bp">0</strong> Business Processes, <strong id="summary-process">0</strong> Processes, <strong id="summary-scenario">0</strong> Scenarios, <strong id="summary-feature">0</strong> Features</span>
+                    </div>
+                    <div class="import-actions">
+                        <button class="btn-secondary" onclick="closeImportModal()">Cancel</button>
+                        <button class="btn-primary" id="import-confirm-btn" onclick="confirmImport()" disabled>Import Selected</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Create Scenario Modal -->
+        <div class="modal create-scenario-modal" id="create-scenario-modal">
+            <div class="modal-content create-scenario-modal-content">
+                <div class="modal-header">
+                    <span class="modal-title">Create New Scenario</span>
+                    <button class="modal-close" onclick="closeCreateScenarioModal()">
+                        <i class="ms-Icon ms-Icon--Cancel"></i>
+                    </button>
+                </div>
+                <div class="modal-body create-scenario-modal-body">
+                    <div class="create-scenario-form">
+                        <div class="form-group">
+                            <label for="create-scenario-bp">Business Process <span class="required">*</span></label>
+                            <select id="create-scenario-bp" onchange="onScenarioBPChange()">
+                                <option value="">-- Select Business Process --</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="create-scenario-process">Process <span class="required">*</span></label>
+                            <select id="create-scenario-process" onchange="updateCreateScenarioButtonState()" disabled>
+                                <option value="">-- Select Process --</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="create-scenario-name">Scenario Name <span class="required">*</span></label>
+                            <input type="text" id="create-scenario-name" placeholder="Enter scenario name" oninput="updateCreateScenarioButtonState()">
+                        </div>
+                        <div class="form-group">
+                            <label for="create-scenario-description">Description</label>
+                            <textarea id="create-scenario-description" rows="3" placeholder="Enter scenario description (optional)"></textarea>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <div class="create-scenario-actions">
+                        <button class="btn-secondary" onclick="closeCreateScenarioModal()">Cancel</button>
+                        <button class="btn-primary" id="create-scenario-btn" onclick="confirmCreateScenario()" disabled>Create</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Recreate Tasks Popup -->
+        <div class="modal recreate-tasks-modal" id="recreate-tasks-modal">
+            <div class="modal-content recreate-tasks-modal-content">
+                <div class="modal-header">
+                    <span class="modal-title">Process task creation for this Deliverable again</span>
+                    <button class="modal-close" onclick="closeRecreateTasksModal()">
+                        <i class="ms-Icon ms-Icon--Cancel"></i>
+                    </button>
+                </div>
+                <div class="modal-body recreate-tasks-modal-body">
+                    <div class="recreate-tasks-message">
+                        <i class="ms-Icon ms-Icon--Warning recreate-warning-icon"></i>
+                        <p>Tasks have already been created for <strong id="recreate-deliverable-name"></strong>.</p>
+                        <p>Do you want to process task creation for this deliverable again? This will create a new agent conversation.</p>
+                    </div>
+                    <div class="recreate-tasks-conversation-link" id="recreate-conversation-link" style="display: none;">
+                        <i class="ms-Icon ms-Icon--Chat"></i>
+                        <a href="#" id="recreate-conversation-anchor" onclick="return false;">View latest agent conversation</a>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <div class="recreate-tasks-actions">
+                        <button class="btn-secondary" onclick="closeRecreateTasksModal()">Cancel</button>
+                        <button class="btn-primary" id="recreate-tasks-confirm-btn" onclick="confirmRecreateTasks()">Process Again</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Submit Tasks Modal -->
+        <div class="modal submit-tasks-modal" id="submit-tasks-modal">
+            <div class="modal-content submit-tasks-modal-content">
+                <div class="modal-header">
+                    <span class="modal-title">Submit Tasks</span>
+                    <button class="modal-close" onclick="closeSubmitTasksModal()">
+                        <i class="ms-Icon ms-Icon--Cancel"></i>
+                    </button>
+                </div>
+                <div class="modal-body submit-tasks-modal-body">
+                    <p class="submit-tasks-description">Select tasks with status "New" to submit for processing:</p>
+                    <div class="submit-tasks-list-container">
+                        <div class="submit-tasks-select-all" id="submit-tasks-select-all" onclick="toggleSelectAllNewTasks()">
+                            <div class="submit-tasks-checkbox"><i class="ms-Icon ms-Icon--CheckMark"></i></div>
+                            <span class="submit-tasks-select-all-label">Select All</span>
+                        </div>
+                        <div class="submit-tasks-list" id="submit-tasks-list">
+                            <div class="submit-tasks-loading">Loading tasks...</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <div class="submit-tasks-summary" id="submit-tasks-summary">
+                        <span>Selected: <strong id="submit-tasks-selected-count">0</strong> tasks</span>
+                    </div>
+                    <div class="submit-tasks-actions">
+                        <button class="btn-secondary" onclick="closeSubmitTasksModal()">Cancel</button>
+                        <button class="btn-primary" id="submit-tasks-confirm-btn" onclick="confirmSubmitTasks()" disabled>Submit Selected</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Process Deliverables Modal -->
+        <div class="modal submit-tasks-modal" id="process-deliverables-modal">
+            <div class="modal-content submit-tasks-modal-content">
+                <div class="modal-header">
+                    <span class="modal-title">Process Deliverables</span>
+                    <button class="modal-close" onclick="closeProcessDeliverablesModal()">
+                        <i class="ms-Icon ms-Icon--Cancel"></i>
+                    </button>
+                </div>
+                <div class="modal-body submit-tasks-modal-body">
+                    <p class="submit-tasks-description">Select deliverables to process. One agent conversation will be created for all selected deliverables.</p>
+                    <div class="submit-tasks-list-container">
+                        <div class="submit-tasks-select-all" id="process-deliverables-select-all" onclick="toggleSelectAllDeliverables()">
+                            <div class="submit-tasks-checkbox"><i class="ms-Icon ms-Icon--CheckMark"></i></div>
+                            <span class="submit-tasks-select-all-label">Select All</span>
+                        </div>
+                        <div class="submit-tasks-list" id="process-deliverables-list">
+                            <div class="submit-tasks-loading">Loading deliverables...</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <div class="submit-tasks-summary" id="process-deliverables-summary">
+                        <span>Selected: <strong id="process-deliverables-selected-count">0</strong> deliverables</span>
+                    </div>
+                    <div class="submit-tasks-actions">
+                        <button class="btn-secondary" onclick="closeProcessDeliverablesModal()">Cancel</button>
+                        <button class="btn-primary" id="process-deliverables-confirm-btn" onclick="confirmProcessDeliverables()" disabled>Process Selected</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Overlay -->
+        <div class="overlay" id="overlay" onclick="closeAllPanels()"></div>
+
+        <!-- Chat Widget -->
+        <div class="chat-widget" id="chat-widget">
+            <button class="chat-toggle-btn" id="chat-toggle" onclick="toggleChat()">
+                <i class="ms-Icon ms-Icon--Chat"></i>
+                <span class="chat-label">Instructions To Agent</span>
+                <span class="chat-status-badge">Offline</span>
+            </button>
+            <div class="chat-panel" id="chat-panel">
+                <div class="chat-panel-layout">
+                    <!-- Recent Conversations & Tasks Section - Left Side -->
+                    <div class="conversations-section" id="conversations-section">
+                        <!-- Recent Conversations -->
+                        <div class="conversations-header">
+                            <img src="/WebResources/ft_/icons/agentconversations.svg" alt="" class="conversations-header-icon">
+                            <span class="conversations-title">Recent Conversations</span>
+                            <button class="refresh-btn" onclick="refreshRecentConversations()" title="Refresh">
+                                <i class="ms-Icon ms-Icon--Refresh"></i>
+                            </button>
+                        </div>
+                        <div class="conversations-list" id="conversations-list">
+                            <div class="conversations-loading">Loading...</div>
+                        </div>
+                        <!-- Recent Tasks -->
+                        <div class="conversations-header tasks-header">
+                            <img src="/WebResources/ft_/icons/tasks.svg" alt="" class="conversations-header-icon">
+                            <span class="conversations-title">Recent Tasks</span>
+                            <button class="refresh-btn" onclick="refreshRecentTasks()" title="Refresh">
+                                <i class="ms-Icon ms-Icon--Refresh"></i>
+                            </button>
+                        </div>
+                        <div class="conversations-list" id="recent-tasks-list">
+                            <div class="conversations-loading">Loading...</div>
+                        </div>
+                    </div>
+                    <!-- Chat Section - Right Side -->
+                    <div class="chat-main">
+                        <div class="chat-header">
+                            <img src="/WebResources/ft_/icons/agentconversations.svg" alt="" class="chat-header-icon">
+                            <span class="chat-title">Implementation Agent</span>
+                            <button class="chat-header-btn" onclick="clearChat()" title="Clear and start new conversation">
+                                <i class="ms-Icon ms-Icon--EraseTool"></i>
+                            </button>
+                            <button class="chat-close-btn" onclick="toggleChat()">
+                                <i class="ms-Icon ms-Icon--Cancel"></i>
+                            </button>
+                        </div>
+                        <div class="chat-messages" id="chat-messages">
+                            <div class="chat-welcome">
+                                <img src="/WebResources/ft_/icons/agentskills.svg" alt="" class="welcome-icon">
+                                <p>Hi! I'm your Implementation Agent assistant.</p>
+                                <p class="welcome-sub">I can help you with project implementation tasks.</p>
+                                <div class="building-notice">
+                                    <i class="ms-Icon ms-Icon--Construction"></i>
+                                    <span>This feature is currently being built. Copilot Studio integration coming soon!</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="chat-input-area">
+                            <input type="text" class="chat-input" id="chat-input" placeholder="Type your message..." onkeypress="handleChatKeypress(event)">
+                            <button class="chat-send-btn" onclick="sendChatMessage()">
+                                <img src="/WebResources/ft_/icons/send.svg" alt="Send" class="chat-send-icon">
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Container -->
+    <div class="toast-container" id="toast-container"></div>
+
+    <script src="/WebResources/ft_FeatureHierarchy.js"></script>
+    <script src="/WebResources/ft_ImplementationAgentDashboard.js"></script>
+</body>
+</html>

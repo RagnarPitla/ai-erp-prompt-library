@@ -1,0 +1,13 @@
+{
+  "appId": "101a724e-d5c8-42a9-a040-2a12a5a7a3cc",
+  "appDisplayName": "AI ERP Prompt Library",
+  "description": null,
+  "environmentId": "9a5194ef-4367-e3e8-9737-8e4cc689f31b",
+  "buildPath": "./dist",
+  "buildEntryPoint": "index.html",
+  "logoPath": "Default",
+  "localAppUrl": "http://localhost:5173/",
+  "region": "prod",
+  "connectionReferences": {},
+  "databaseReferences": {}
+}

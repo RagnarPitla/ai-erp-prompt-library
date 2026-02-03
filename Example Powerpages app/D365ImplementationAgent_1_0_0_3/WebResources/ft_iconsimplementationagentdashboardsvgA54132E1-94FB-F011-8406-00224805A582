@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <!-- Dashboard grid background -->
+  <rect x="3" y="3" width="26" height="26" rx="2" fill="#5C2D91" opacity="0.15"/>
+
+  <!-- Top left panel - Milestones indicator -->
+  <rect x="5" y="5" width="10" height="6" rx="1" fill="#FF8C00"/>
+
+  <!-- Top right panel - Tasks indicator -->
+  <rect x="17" y="5" width="10" height="6" rx="1" fill="#107C10"/>
+
+  <!-- Bottom panel - Gantt chart style -->
+  <rect x="5" y="13" width="22" height="3" rx="1" fill="#2266E3"/>
+  <rect x="5" y="18" width="16" height="3" rx="1" fill="#5C2D91"/>
+  <rect x="5" y="23" width="19" height="3" rx="1" fill="#5C2D91" opacity="0.7"/>
+
+  <!-- Agent indicator (small AI badge) -->
+  <circle cx="26" cy="26" r="5" fill="#5C2D91"/>
+  <circle cx="24.5" cy="25" r="1" fill="#FFFFFF"/>
+  <circle cx="27.5" cy="25" r="1" fill="#FFFFFF"/>
+  <rect x="24" y="27" width="4" height="1" rx="0.5" fill="#FFFFFF"/>
+</svg>

@@ -1,0 +1,116 @@
+kind: TaskDialog
+inputs:
+  - kind: ManualTaskInput
+    propertyName: organization
+    value: https://d365ia.crm.dynamics.com
+
+  - kind: ManualTaskInput
+    propertyName: actionName
+    value: ft_CallErpMcp
+
+  - kind: AutomaticTaskInput
+    propertyName: item.'ft_CallErpMcpToolCategory'
+    description: "Tool category: \"data\" (CRUD operations), \"form\" (UI automation), or \"action\" (custom APIs)"
+
+  - kind: AutomaticTaskInput
+    propertyName: item.'ft_CallErpMcpToolName'
+    description: MCP tool name (e.g., data_create_entities, data_find_entities, form_open_menu_item, api_invoke_action)
+
+  - kind: AutomaticTaskInput
+    propertyName: item.'ft_CallErpMcpToolParameters'
+    description: "JSON string with tool-specific parameters (e.g., entityName, values, filter, query)  "
+
+modelDisplayName: Call ERP via MCP
+modelDescription: Calls D365 Finance & Operations via MCP protocol
+outputs:
+  - propertyName: ft_CallErpMcpCorrelationId
+    name: ft_CallErpMcpCorrelationId
+
+  - propertyName: ft_CallErpMcpErrorMessage
+    name: ft_CallErpMcpErrorMessage
+
+  - propertyName: ft_CallErpMcpResponseBody
+    name: ft_CallErpMcpResponseBody
+
+  - propertyName: ft_CallErpMcpStatusCode
+    name: ft_CallErpMcpStatusCode
+
+  - propertyName: ft_CallErpMcpSuccess
+    name: ft_CallErpMcpSuccess
+
+action:
+  kind: InvokeConnectorTaskAction
+  connectionReference: copilots_header_dc543.shared_commondataserviceforapps.e6e33ea5f0f24cc2befd88e1dac8b8e2
+  connectionProperties:
+    mode: Maker
+
+  operationId: PerformUnboundActionWithOrganization
+  dynamicInputSchema:
+    properties:
+      actionName:
+        displayName: Action Name
+        description: Choose an action
+        isRequired: true
+        order: 1
+        dynamicValuesConfig:
+          capability: List
+
+        type: String
+
+      item:
+        displayName: Action parameters
+        description: Action parameters
+        order: 2
+        type:
+          kind: Record
+          properties:
+            ft_CallErpMcpCorrelationId:
+              order: 3
+              type: String
+
+            ft_CallErpMcpToolCategory:
+              order: 0
+              type: String
+
+            ft_CallErpMcpToolName:
+              order: 1
+              type: String
+
+            ft_CallErpMcpToolParameters:
+              order: 2
+              type: String
+
+      organization:
+        displayName: Environment
+        description: Choose an environment
+        isRequired: true
+        order: 0
+        dynamicValuesConfig:
+          capability: List
+
+        type: String
+
+  dynamicOutputSchema:
+    kind: Record
+    properties:
+      ft_CallErpMcpCorrelationId:
+        order: 4
+        type: String
+
+      ft_CallErpMcpErrorMessage:
+        order: 3
+        type: String
+
+      ft_CallErpMcpResponseBody:
+        order: 2
+        type: String
+
+      ft_CallErpMcpStatusCode:
+        order: 1
+        type: Number
+
+      ft_CallErpMcpSuccess:
+        order: 0
+        type: Boolean
+
+outputMode: All
